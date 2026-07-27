@@ -9,10 +9,11 @@ export function createSession(
 ): ActiveSession {
   const plannedMs = durationMinutes * MINUTE_MS;
   return {
-    version: 1,
+    version: 2,
     id,
     topic: topic.trim(),
     mode: 'running',
+    timerMode: 'simple',
     startedAt: now,
     targetEndAt: now + plannedMs,
     pausedRemainingMs: null,
@@ -22,11 +23,17 @@ export function createSession(
     pauseStartedAt: null,
     extensionCount: 0,
     completionSignalPlayed: false,
+    phases: [],
+    currentPhaseIndex: null,
+    phaseTargetEndAt: null,
+    phasePausedRemainingMs: null,
+    phaseStartedAt: null,
+    draftMemo: '',
   };
 }
 
 export function pauseSession(session: ActiveSession, now = Date.now()): ActiveSession {
-  if (session.mode !== 'running') return session;
+  if (session.mode !== 'running' || session.timerMode !== 'simple') return session;
 
   return {
     ...session,
@@ -38,7 +45,7 @@ export function pauseSession(session: ActiveSession, now = Date.now()): ActiveSe
 }
 
 export function resumeSession(session: ActiveSession, now = Date.now()): ActiveSession {
-  if (session.mode !== 'paused') return session;
+  if (session.mode !== 'paused' || session.timerMode !== 'simple') return session;
 
   const remainingMs = Math.max(0, session.pausedRemainingMs ?? 0);
   const currentPauseMs =
@@ -73,6 +80,9 @@ export function awaitResult(
     pausedRemainingMs: 0,
     pauseStartedAt: waitingStartedAt,
     completionSignalPlayed: signalHandled,
+    phaseTargetEndAt: null,
+    phasePausedRemainingMs: session.timerMode === 'phased' ? 0 : null,
+    phaseStartedAt: null,
   };
 }
 
@@ -108,15 +118,17 @@ export function createHistoryEntry(
   session: ActiveSession,
   result: ResultKind,
   now = Date.now(),
+  memo = session.draftMemo,
 ): HistoryEntry {
   const currentPauseMs =
     session.pauseStartedAt === null ? 0 : Math.max(0, now - session.pauseStartedAt);
   const accumulatedPausedMs = session.accumulatedPausedMs + currentPauseMs;
 
   return {
-    version: 1,
+    version: 2,
     id: session.id,
     topic: session.topic,
+    mode: session.timerMode,
     startedAt: session.startedAt,
     finishedAt: now,
     initialPlannedMs: session.initialPlannedMs,
@@ -125,6 +137,8 @@ export function createHistoryEntry(
     accumulatedPausedMs,
     result,
     extensionCount: session.extensionCount,
+    memo: memo.slice(0, 200),
+    phases: session.phases.map((phase) => ({ ...phase })),
   };
 }
 
@@ -133,7 +147,7 @@ export function addHistoryEntry(
   entry: HistoryEntry,
 ): HistoryEntry[] {
   if (history.some((item) => item.id === entry.id)) return history;
-  return [entry, ...history].sort((a, b) => b.finishedAt - a.finishedAt).slice(0, 20);
+  return [entry, ...history].sort((a, b) => b.finishedAt - a.finishedAt).slice(0, 500);
 }
 
 export function createId(): string {

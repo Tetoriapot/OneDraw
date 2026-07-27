@@ -2,8 +2,75 @@ export type Theme = 'dark' | 'light' | 'system';
 export type SessionMode = 'running' | 'paused' | 'awaiting-result';
 export type ResultKind = 'completed' | 'partial';
 export type AppView = 'start' | 'focus' | 'history' | 'settings';
+export type TimerMode = 'simple' | 'phased';
+
+export interface PhaseDraft {
+  id: string;
+  name: string;
+  durationMinutes: number;
+}
+
+export interface SessionPhase {
+  id: string;
+  name: string;
+  plannedMs: number;
+  actualFocusedMs: number;
+  startedAt: number | null;
+  completedAt: number | null;
+}
 
 export interface Settings {
+  version: 2;
+  theme: Theme;
+  soundEnabled: boolean;
+  phaseSoundEnabled: boolean;
+  soundVolume: number;
+  defaultDurationMinutes: number;
+  defaultTimerMode: TimerMode;
+  tryFullscreenOnStart: boolean;
+}
+
+export interface ActiveSession {
+  version: 2;
+  id: string;
+  topic: string;
+  mode: SessionMode;
+  timerMode: TimerMode;
+  startedAt: number;
+  targetEndAt: number | null;
+  pausedRemainingMs: number | null;
+  initialPlannedMs: number;
+  totalPlannedMs: number;
+  accumulatedPausedMs: number;
+  pauseStartedAt: number | null;
+  extensionCount: number;
+  completionSignalPlayed: boolean;
+  phases: SessionPhase[];
+  currentPhaseIndex: number | null;
+  phaseTargetEndAt: number | null;
+  phasePausedRemainingMs: number | null;
+  phaseStartedAt: number | null;
+  draftMemo: string;
+}
+
+export interface HistoryEntry {
+  version: 2;
+  id: string;
+  topic: string;
+  mode: TimerMode;
+  startedAt: number;
+  finishedAt: number;
+  initialPlannedMs: number;
+  totalPlannedMs: number;
+  actualFocusedMs: number;
+  accumulatedPausedMs: number;
+  result: ResultKind;
+  extensionCount: number;
+  memo: string;
+  phases: SessionPhase[];
+}
+
+export interface LegacySettingsV1 {
   version: 1;
   theme: Theme;
   soundEnabled: boolean;
@@ -12,7 +79,7 @@ export interface Settings {
   tryFullscreenOnStart: boolean;
 }
 
-export interface ActiveSession {
+export interface LegacyActiveSessionV1 {
   version: 1;
   id: string;
   topic: string;
@@ -28,7 +95,7 @@ export interface ActiveSession {
   completionSignalPlayed: boolean;
 }
 
-export interface HistoryEntry {
+export interface LegacyHistoryEntryV1 {
   version: 1;
   id: string;
   topic: string;

@@ -1,11 +1,11 @@
 {
   "name": "onedraw",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && node scripts/create-favicon.mjs && vite build && node scripts/prepare-sites.mjs && node scripts/validate-sites.mjs",
+    "build": "tsc --noEmit && node scripts/create-favicon.mjs && vite build && node scripts/generate-service-worker.mjs && node scripts/prepare-sites.mjs && node scripts/validate-sites.mjs",
     "favicon": "node scripts/create-favicon.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

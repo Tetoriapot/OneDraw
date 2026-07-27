@@ -1,17 +1,22 @@
 export interface DialogAction {
+  id?: string;
   label: string;
   style?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  disabled?: boolean;
   onSelect: () => void;
 }
 
 export interface DialogOptions {
   title: string;
   body: string;
+  content?: HTMLElement;
   actions: DialogAction[];
   secondaryActions?: DialogAction[];
   secondaryLabel?: string;
   allowEscape?: boolean;
   badge?: string;
+  initialFocus?: HTMLElement;
+  onOpen?: (dialog: HTMLElement) => void;
 }
 
 export class DialogController {
@@ -54,13 +59,18 @@ export class DialogController {
     title.textContent = options.title;
 
     const body = document.createElement('p');
+    const bodyId = `dialog-body-${Date.now()}`;
+    body.id = bodyId;
     body.textContent = options.body;
+    dialog.setAttribute('aria-describedby', bodyId);
 
     const mainActions = document.createElement('div');
     mainActions.className = 'dialog-actions';
     options.actions.forEach((action) => mainActions.append(this.createButton(action)));
 
-    dialog.append(title, body, mainActions);
+    dialog.append(title, body);
+    if (options.content) dialog.append(options.content);
+    dialog.append(mainActions);
 
     if (options.secondaryActions?.length) {
       const label = document.createElement('p');
@@ -77,6 +87,7 @@ export class DialogController {
 
     backdrop.append(dialog);
     document.body.append(backdrop);
+    options.onOpen?.(dialog);
 
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && options.allowEscape) {
@@ -119,7 +130,15 @@ export class DialogController {
       this.closeCurrent = null;
     };
 
-    title.focus();
+    if (
+      options.initialFocus &&
+      dialog.contains(options.initialFocus) &&
+      !options.initialFocus.hasAttribute('disabled')
+    ) {
+      options.initialFocus.focus();
+    } else {
+      (this.focusableElements(dialog)[0] ?? title).focus();
+    }
     return () => this.close();
   }
 
@@ -130,8 +149,10 @@ export class DialogController {
   private createButton(action: DialogAction): HTMLButtonElement {
     const button = document.createElement('button');
     button.type = 'button';
+    if (action.id) button.id = action.id;
     button.className = `dialog-button ${action.style ?? 'secondary'}`;
     button.textContent = action.label;
+    button.disabled = action.disabled ?? false;
     button.addEventListener('click', action.onSelect);
     return button;
   }
@@ -139,7 +160,7 @@ export class DialogController {
   private focusableElements(container: HTMLElement): HTMLElement[] {
     return [
       ...container.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
       ),
     ].filter((element) => !element.hasAttribute('hidden'));
   }

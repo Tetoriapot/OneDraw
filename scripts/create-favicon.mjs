@@ -1,15 +1,13 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
-const size = 64;
 const scale = 4;
-const renderSize = size * scale;
 const samplesPerPixel = scale * scale;
 const transparent = [0, 0, 0, 0];
 const surface = [26, 30, 39, 255];
 const accent = [147, 137, 255, 255];
-const renderPixels = new Uint8Array(renderSize * renderSize * 4);
+const baseSize = 64;
 
 function roundedRectangleDistance(x, y, centerX, centerY, halfWidth, halfHeight, radius) {
   const deltaX = Math.abs(x - centerX) - halfWidth + radius;
@@ -55,44 +53,6 @@ function colorAt(x, y) {
   return color;
 }
 
-for (let y = 0; y < renderSize; y += 1) {
-  for (let x = 0; x < renderSize; x += 1) {
-    const color = colorAt((x + 0.5) / scale, (y + 0.5) / scale);
-    const offset = (y * renderSize + x) * 4;
-    renderPixels.set(color, offset);
-  }
-}
-
-const pixels = Buffer.alloc(size * size * 4);
-for (let y = 0; y < size; y += 1) {
-  for (let x = 0; x < size; x += 1) {
-    let alpha = 0;
-    let red = 0;
-    let green = 0;
-    let blue = 0;
-
-    for (let sampleY = 0; sampleY < scale; sampleY += 1) {
-      for (let sampleX = 0; sampleX < scale; sampleX += 1) {
-        const sourceOffset =
-          ((y * scale + sampleY) * renderSize + x * scale + sampleX) * 4;
-        const sampleAlpha = renderPixels[sourceOffset + 3];
-        alpha += sampleAlpha;
-        red += renderPixels[sourceOffset] * sampleAlpha;
-        green += renderPixels[sourceOffset + 1] * sampleAlpha;
-        blue += renderPixels[sourceOffset + 2] * sampleAlpha;
-      }
-    }
-
-    const targetOffset = (y * size + x) * 4;
-    if (alpha > 0) {
-      pixels[targetOffset] = Math.round(red / alpha);
-      pixels[targetOffset + 1] = Math.round(green / alpha);
-      pixels[targetOffset + 2] = Math.round(blue / alpha);
-    }
-    pixels[targetOffset + 3] = Math.round(alpha / samplesPerPixel);
-  }
-}
-
 const crcTable = Array.from({ length: 256 }, (_, index) => {
   let value = index;
   for (let bit = 0; bit < 8; bit += 1) {
@@ -119,26 +79,78 @@ function pngChunk(type, data) {
   return chunk;
 }
 
-const header = Buffer.alloc(13);
-header.writeUInt32BE(size, 0);
-header.writeUInt32BE(size, 4);
-header[8] = 8;
-header[9] = 6;
+function renderIcon(size) {
+  const pixels = Buffer.alloc(size * size * 4);
+  const coordinateScale = baseSize / size;
 
-const scanlines = Buffer.alloc(size * (size * 4 + 1));
-for (let y = 0; y < size; y += 1) {
-  const rowOffset = y * (size * 4 + 1);
-  scanlines[rowOffset] = 0;
-  pixels.copy(scanlines, rowOffset + 1, y * size * 4, (y + 1) * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      let alpha = 0;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
+
+      for (let sampleY = 0; sampleY < scale; sampleY += 1) {
+        for (let sampleX = 0; sampleX < scale; sampleX += 1) {
+          const sample = colorAt(
+            (x + (sampleX + 0.5) / scale) * coordinateScale,
+            (y + (sampleY + 0.5) / scale) * coordinateScale,
+          );
+          const sampleAlpha = sample[3];
+          alpha += sampleAlpha;
+          red += sample[0] * sampleAlpha;
+          green += sample[1] * sampleAlpha;
+          blue += sample[2] * sampleAlpha;
+        }
+      }
+
+      const targetOffset = (y * size + x) * 4;
+      if (alpha > 0) {
+        pixels[targetOffset] = Math.round(red / alpha);
+        pixels[targetOffset + 1] = Math.round(green / alpha);
+        pixels[targetOffset + 2] = Math.round(blue / alpha);
+      }
+      pixels[targetOffset + 3] = Math.round(alpha / samplesPerPixel);
+    }
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8;
+  header[9] = 6;
+
+  const scanlines = Buffer.alloc(size * (size * 4 + 1));
+  for (let y = 0; y < size; y += 1) {
+    const rowOffset = y * (size * 4 + 1);
+    scanlines[rowOffset] = 0;
+    pixels.copy(
+      scanlines,
+      rowOffset + 1,
+      y * size * 4,
+      (y + 1) * size * 4,
+    );
+  }
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(scanlines, { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
-const png = Buffer.concat([
-  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-  pngChunk('IHDR', header),
-  pngChunk('IDAT', deflateSync(scanlines, { level: 9 })),
-  pngChunk('IEND', Buffer.alloc(0)),
-]);
+const publicDirectory = resolve(import.meta.dirname, '..', 'public');
+const iconsDirectory = resolve(publicDirectory, 'icons');
+const outputs = [
+  { size: 64, path: resolve(publicDirectory, 'favicon.png') },
+  { size: 192, path: resolve(iconsDirectory, 'icon-192.png') },
+  { size: 512, path: resolve(iconsDirectory, 'icon-512.png') },
+];
 
-const outputPath = resolve(import.meta.dirname, '..', 'public', 'favicon.png');
-await writeFile(outputPath, png);
-console.log(`Generated ${outputPath} (${png.length} bytes).`);
+await mkdir(iconsDirectory, { recursive: true });
+for (const output of outputs) {
+  const png = renderIcon(output.size);
+  await writeFile(output.path, png);
+  console.log(`Generated ${output.path} (${png.length} bytes).`);
+}

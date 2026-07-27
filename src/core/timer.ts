@@ -4,14 +4,20 @@ export const MINUTE_MS = 60_000;
 
 export function getRemainingMs(session: ActiveSession, now = Date.now()): number {
   if (session.mode === 'paused') {
-    return Math.max(0, session.pausedRemainingMs ?? 0);
+    return Math.min(
+      session.totalPlannedMs,
+      Math.max(0, session.pausedRemainingMs ?? 0),
+    );
   }
 
   if (session.mode === 'awaiting-result') {
     return 0;
   }
 
-  return Math.max(0, (session.targetEndAt ?? now) - now);
+  return Math.min(
+    session.totalPlannedMs,
+    Math.max(0, (session.targetEndAt ?? now) - now),
+  );
 }
 
 export function hasExpired(session: ActiveSession, now = Date.now()): boolean {

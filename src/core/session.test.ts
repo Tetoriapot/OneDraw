@@ -56,6 +56,29 @@ describe('セッション状態遷移', () => {
     expect(entry.actualFocusedMs).toBe(20_000);
     expect(entry.accumulatedPausedMs).toBe(25_000);
   });
+
+  it('終了後メモを200文字以内のプレーンテキストとして履歴へ保存する', () => {
+    const session = awaitResult(
+      createSession('', 1, 1_000, 'memo-session'),
+      61_000,
+      true,
+    );
+    const memo = `<strong>${'あ'.repeat(210)}</strong>`;
+    const entry = createHistoryEntry(session, 'partial', 62_000, memo);
+    expect(entry.memo).toBe(memo.slice(0, 200));
+    expect(entry.memo).toContain('<strong>');
+    expect(entry.mode).toBe('simple');
+  });
+
+  it('延長後もメモ下書きを同じセッションへ保持する', () => {
+    const waiting = {
+      ...awaitResult(createSession('', 1, 1_000, 'draft'), 61_000),
+      draftMemo: '次は服の影から',
+    };
+    expect(extendSession(waiting, 5, 62_000).draftMemo).toBe(
+      '次は服の影から',
+    );
+  });
 });
 
 describe('履歴の一意性', () => {
@@ -71,9 +94,9 @@ describe('履歴の一意性', () => {
     expect(second).toHaveLength(1);
   });
 
-  it('履歴を新しい順の最大20件に保つ', () => {
+  it('履歴を新しい順の最大500件に保つ', () => {
     let history: HistoryEntry[] = [];
-    for (let index = 0; index < 22; index += 1) {
+    for (let index = 0; index < 502; index += 1) {
       const session = awaitResult(
         createSession('', 1, index * 100_000, `id-${index}`),
         index * 100_000 + 60_000,
@@ -84,8 +107,8 @@ describe('履歴の一意性', () => {
         createHistoryEntry(session, 'partial', index * 100_000 + 61_000),
       );
     }
-    expect(history).toHaveLength(20);
-    expect(history[0]?.id).toBe('id-21');
+    expect(history).toHaveLength(500);
+    expect(history[0]?.id).toBe('id-501');
     expect(history.at(-1)?.id).toBe('id-2');
   });
 });

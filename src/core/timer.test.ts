@@ -8,10 +8,11 @@ import {
 } from './timer';
 
 const runningSession: ActiveSession = {
-  version: 1,
+  version: 2,
   id: 'timer-test',
   topic: '',
   mode: 'running',
+  timerMode: 'simple',
   startedAt: 1_000,
   targetEndAt: 61_000,
   pausedRemainingMs: null,
@@ -21,6 +22,12 @@ const runningSession: ActiveSession = {
   pauseStartedAt: null,
   extensionCount: 0,
   completionSignalPlayed: false,
+  phases: [],
+  currentPhaseIndex: null,
+  phaseTargetEndAt: null,
+  phasePausedRemainingMs: null,
+  phaseStartedAt: null,
+  draftMemo: '',
 };
 
 describe('タイマー計算', () => {
@@ -31,6 +38,10 @@ describe('タイマー計算', () => {
   it('残り時間を0未満にしない', () => {
     expect(getRemainingMs(runningSession, 70_000)).toBe(0);
     expect(hasExpired(runningSession, 70_000)).toBe(true);
+  });
+
+  it('端末時計が巻き戻っても予定時間を超えて増やさない', () => {
+    expect(getRemainingMs(runningSession, 0)).toBe(60_000);
   });
 
   it('一時停止中は保存された残り時間を返す', () => {
