@@ -69,6 +69,20 @@ export function isValidActiveSession(value: unknown): value is ActiveSession {
     value.mode === 'running' ||
     value.mode === 'paused' ||
     value.mode === 'awaiting-result';
+  const validModeState =
+    (value.mode === 'running' &&
+      isTimestamp(value.targetEndAt) &&
+      value.pausedRemainingMs === null &&
+      value.pauseStartedAt === null) ||
+    (value.mode === 'paused' &&
+      value.targetEndAt === null &&
+      isFiniteNumber(value.pausedRemainingMs) &&
+      value.pausedRemainingMs >= 0 &&
+      isTimestamp(value.pauseStartedAt)) ||
+    (value.mode === 'awaiting-result' &&
+      value.targetEndAt === null &&
+      value.pausedRemainingMs === 0 &&
+      isTimestamp(value.pauseStartedAt));
 
   return (
     value.version === 1 &&
@@ -90,11 +104,7 @@ export function isValidActiveSession(value: unknown): value is ActiveSession {
     Number.isInteger(value.extensionCount) &&
     (value.extensionCount as number) >= 0 &&
     typeof value.completionSignalPlayed === 'boolean' &&
-    ((value.mode === 'running' && isTimestamp(value.targetEndAt)) ||
-      (value.mode === 'paused' &&
-        isFiniteNumber(value.pausedRemainingMs) &&
-        value.pausedRemainingMs >= 0) ||
-      value.mode === 'awaiting-result')
+    validModeState
   );
 }
 
@@ -129,8 +139,23 @@ export function readSettings(storage: Storage | null): Settings {
 }
 
 export function readActiveSession(storage: Storage | null): ActiveSession | null {
-  const value = parseStoredValue(storage, STORAGE_KEYS.activeSession);
-  return isValidActiveSession(value) ? value : null;
+  if (!storage) return null;
+
+  try {
+    const stored = storage.getItem(STORAGE_KEYS.activeSession);
+    if (stored === null) return null;
+    const value: unknown = JSON.parse(stored);
+    if (isValidActiveSession(value)) return value;
+  } catch {
+    // 壊れた値は下で当該キーだけ破棄する。
+  }
+
+  try {
+    storage.removeItem(STORAGE_KEYS.activeSession);
+  } catch {
+    // 読み込み側では復元を諦め、保存エラー通知はアプリ側へ任せる。
+  }
+  return null;
 }
 
 export function readHistory(storage: Storage | null): HistoryEntry[] {

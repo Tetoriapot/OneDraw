@@ -44,6 +44,20 @@ describe('タイマー計算', () => {
     expect(getRemainingMs(paused, 999_000)).toBe(42_000);
   });
 
+  it('0秒で一時停止になったセッションも終了扱いにする', () => {
+    const pausedAtZero: ActiveSession = {
+      ...runningSession,
+      mode: 'paused',
+      targetEndAt: null,
+      pausedRemainingMs: 0,
+      pauseStartedAt: 61_000,
+    };
+    expect(hasExpired(pausedAtZero, 61_000)).toBe(true);
+    expect(
+      hasExpired({ ...pausedAtZero, mode: 'awaiting-result' }, 61_000),
+    ).toBe(false);
+  });
+
   it('経過時間に合わせて進捗率を計算する', () => {
     expect(getProgressPercent(runningSession, 31_000)).toBe(50);
   });

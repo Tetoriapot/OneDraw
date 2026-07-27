@@ -1,7 +1,16 @@
 import type { ActiveSession, Settings } from '../types';
 import { formatEndTime, formatRemainingTime, getProgressPercent, getRemainingMs } from '../core/timer';
 
-function brandMarkup(): string {
+function brandMarkup(interactive = true): string {
+  if (!interactive) {
+    return `
+      <div class="brand" aria-label="OneDraw">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <span>OneDraw</span>
+      </div>
+    `;
+  }
+
   return `
     <a class="brand" href="#" data-action="home" aria-label="OneDraw 開始画面へ">
       <span class="brand-mark" aria-hidden="true"><span></span></span>
@@ -119,8 +128,14 @@ export function focusView(session: ActiveSession, soundEnabled: boolean): string
   return `
     <div class="focus-glow" aria-hidden="true"></div>
     <header class="app-header focus-header">
-      ${brandMarkup()}
-      <div class="status-pill ${isPaused ? 'paused' : ''}" id="session-status">
+      ${brandMarkup(false)}
+      <div
+        class="status-pill ${isPaused ? 'paused' : ''}"
+        id="session-status"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         <span class="status-dot" aria-hidden="true"></span>
         <span>${status}</span>
       </div>

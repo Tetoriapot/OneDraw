@@ -90,9 +90,20 @@ function decodeBase64(value) {
 }
 
 function cacheControl(pathname) {
-  return pathname === '/index.html'
-    ? 'no-cache'
-    : 'public, max-age=31536000, immutable';
+  return pathname.startsWith('/assets/')
+    ? 'public, max-age=31536000, immutable'
+    : 'no-cache';
+}
+
+function responseBody(asset, pathname, requestUrl) {
+  if (asset.encoding === 'base64') return decodeBase64(asset.body);
+  if (pathname !== '/index.html') return asset.body;
+
+  const absoluteOgUrl = new URL('/og.png', requestUrl).href;
+  return asset.body.replaceAll(
+    'content="./og.png"',
+    'content="' + absoluteOgUrl + '"',
+  );
 }
 
 export default {
@@ -106,12 +117,10 @@ export default {
 
     const url = new URL(request.url);
     let pathname = url.pathname === '/' ? '/index.html' : url.pathname;
-    let asset = assets.get(pathname);
-
-    if (!asset && request.headers.get('accept')?.includes('text/html')) {
-      pathname = '/index.html';
-      asset = assets.get(pathname);
+    if (pathname === '/favicon.ico' && !assets.has(pathname)) {
+      pathname = '/favicon.png';
     }
+    let asset = assets.get(pathname);
 
     if (!asset) {
       return new Response('Not Found', { status: 404 });
@@ -125,9 +134,7 @@ export default {
     const body =
       request.method === 'HEAD'
         ? null
-        : asset.encoding === 'base64'
-          ? decodeBase64(asset.body)
-          : asset.body;
+        : responseBody(asset, pathname, request.url);
 
     return new Response(body, { status: 200, headers });
   },

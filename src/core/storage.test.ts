@@ -63,6 +63,24 @@ describe('LocalStorage復元', () => {
     const storage = new MemoryStorage();
     storage.setItem(STORAGE_KEYS.activeSession, '{broken');
     expect(readActiveSession(storage)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.activeSession)).toBeNull();
+  });
+
+  it('状態と時間フィールドが矛盾するactiveSessionを破棄する', () => {
+    const storage = new MemoryStorage();
+    const inconsistent = {
+      ...createSession('', 30, 1_000, 'invalid-paused-id'),
+      mode: 'paused',
+      targetEndAt: null,
+      pausedRemainingMs: 42_000,
+      pauseStartedAt: null,
+    };
+    storage.setItem(
+      STORAGE_KEYS.activeSession,
+      JSON.stringify(inconsistent),
+    );
+    expect(readActiveSession(storage)).toBeNull();
+    expect(storage.getItem(STORAGE_KEYS.activeSession)).toBeNull();
   });
 
   it('不正な設定値を既定値へ戻す', () => {

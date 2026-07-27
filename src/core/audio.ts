@@ -1,7 +1,7 @@
 export class CompletionAudio {
   private context: AudioContext | null = null;
 
-  unlock(): void {
+  async unlock(): Promise<boolean> {
     try {
       const AudioContextConstructor =
         window.AudioContext ??
@@ -10,18 +10,20 @@ export class CompletionAudio {
             webkitAudioContext?: typeof AudioContext;
           }
         ).webkitAudioContext;
-      if (!AudioContextConstructor) return;
+      if (!AudioContextConstructor) return false;
       this.context ??= new AudioContextConstructor();
-      void this.context.resume().catch(() => undefined);
+      if (this.context.state === 'suspended') {
+        await this.context.resume();
+      }
+      return this.context.state === 'running';
     } catch {
-      this.context = null;
+      return false;
     }
   }
 
-  play(volume: number): void {
+  async play(volume: number): Promise<void> {
     try {
-      this.unlock();
-      if (!this.context) return;
+      if (!(await this.unlock()) || !this.context) return;
 
       const now = this.context.currentTime;
       const gain = this.context.createGain();

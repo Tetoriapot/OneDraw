@@ -51,6 +51,9 @@ export class OneDrawApp {
   private isStarting = false;
   private storageWarningShown = false;
   private wakeLock: WakeLockSentinel | null = null;
+  private wakeLockRequest: Promise<void> | null = null;
+  private wakeLockRetryRequested = false;
+  private wakeLockGeneration = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -151,7 +154,7 @@ export class OneDrawApp {
       if (duration === null) return;
 
       this.isStarting = true;
-      this.audio.unlock();
+      void this.audio.unlock();
       this.activeSession = createSession(trimmedTopic, duration);
       const saved = this.saveActiveSession();
 
@@ -160,7 +163,6 @@ export class OneDrawApp {
       }
 
       this.renderFocus();
-      void this.requestWakeLock();
       if (!saved) this.notifyStorageError();
       this.isStarting = false;
     });
@@ -176,6 +178,10 @@ export class OneDrawApp {
   private renderFocus(): void {
     if (!this.activeSession) {
       this.renderStart();
+      return;
+    }
+    if (hasExpired(this.activeSession)) {
+      this.handleExpiry();
       return;
     }
 
@@ -199,8 +205,10 @@ export class OneDrawApp {
         ...this.settings,
         soundEnabled: !this.settings.soundEnabled,
       };
+      if (this.settings.soundEnabled) void this.audio.unlock();
       this.saveSettings();
       this.renderFocus();
+      this.root.querySelector<HTMLButtonElement>('#toggle-sound')?.focus();
     });
     this.requireElement('#toggle-fullscreen').addEventListener('click', () => {
       this.toggleFullscreen();
@@ -300,7 +308,7 @@ export class OneDrawApp {
 
     sound.addEventListener('change', () => {
       this.settings = { ...this.settings, soundEnabled: sound.checked };
-      if (sound.checked) this.audio.unlock();
+      if (sound.checked) void this.audio.unlock();
       this.saveSettings();
     });
 
@@ -384,19 +392,23 @@ export class OneDrawApp {
 
   private togglePause(): void {
     if (!this.activeSession) return;
+    if (hasExpired(this.activeSession)) {
+      this.handleExpiry();
+      return;
+    }
 
     if (this.activeSession.mode === 'running') {
       this.activeSession = pauseSession(this.activeSession);
       void this.releaseWakeLock();
     } else if (this.activeSession.mode === 'paused') {
       this.activeSession = resumeSession(this.activeSession);
-      void this.requestWakeLock();
     } else {
       return;
     }
 
     this.saveActiveSession();
     this.renderFocus();
+    this.root.querySelector<HTMLButtonElement>('#pause-resume')?.focus();
   }
 
   private openManualFinishDialog(): void {
@@ -495,7 +507,7 @@ export class OneDrawApp {
     this.activeSession = awaitResult(this.activeSession);
     if (!this.activeSession.completionSignalPlayed) {
       if (this.settings.soundEnabled) {
-        this.audio.play(this.settings.soundVolume);
+        void this.audio.play(this.settings.soundVolume);
       }
       this.activeSession = markCompletionSignalHandled(this.activeSession);
     }
@@ -536,7 +548,17 @@ export class OneDrawApp {
 
   private readDuration(input: HTMLInputElement): number | null {
     const raw = input.value.trim();
-    if (raw === '') return this.selectedDuration;
+    if (raw === '') {
+      if ([30, 60, 90].includes(this.selectedDuration)) {
+        return this.selectedDuration;
+      }
+      this.showFieldError(
+        '#duration-error',
+        '時間は1〜180分で入力してください。',
+        input,
+      );
+      return null;
+    }
 
     if (!/^\d+$/.test(raw)) {
       this.showFieldError(
@@ -633,9 +655,22 @@ export class OneDrawApp {
   }
 
   private bindGlobalEvents(): void {
+    const unlockAudio = (): void => {
+      void this.audio.unlock().then((unlocked) => {
+        if (!unlocked) return;
+        document.removeEventListener('pointerdown', unlockAudio, true);
+        document.removeEventListener('keydown', unlockAudio, true);
+      });
+    };
+    document.addEventListener('pointerdown', unlockAudio, true);
+    document.addEventListener('keydown', unlockAudio, true);
+
     document.addEventListener('keydown', (event) => {
       if (
         event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
         !this.activeSession ||
         this.view !== 'focus' ||
         document.querySelector('.dialog-backdrop') ||
@@ -742,22 +777,65 @@ export class OneDrawApp {
 
   private async requestWakeLock(): Promise<void> {
     if (
-      this.wakeLock ||
+      (this.wakeLock && !this.wakeLock.released) ||
       document.visibilityState !== 'visible' ||
       this.activeSession?.mode !== 'running'
     ) {
       return;
     }
-    try {
-      const api = navigator.wakeLock;
-      if (!api) return;
-      this.wakeLock = await api.request('screen');
-    } catch {
-      this.wakeLock = null;
+    if (this.wakeLockRequest) {
+      this.wakeLockRetryRequested = true;
+      return;
     }
+    if (this.wakeLock?.released) this.wakeLock = null;
+
+    const api = navigator.wakeLock;
+    if (!api) return;
+    const generation = this.wakeLockGeneration;
+    const sessionId = this.activeSession.id;
+    this.wakeLockRetryRequested = false;
+
+    this.wakeLockRequest = (async () => {
+      let lock: WakeLockSentinel | null = null;
+      try {
+        lock = await api.request('screen');
+      } catch {
+        return;
+      }
+
+      if (
+        generation !== this.wakeLockGeneration ||
+        document.visibilityState !== 'visible' ||
+        this.activeSession?.mode !== 'running' ||
+        this.activeSession.id !== sessionId ||
+        (this.wakeLock && !this.wakeLock.released)
+      ) {
+        try {
+          await lock.release();
+        } catch {
+          // 状態が変わった後の要求は保持しない。
+        }
+        return;
+      }
+
+      this.wakeLock = lock;
+      lock.addEventListener('release', () => {
+        if (this.wakeLock === lock) this.wakeLock = null;
+      });
+    })().finally(() => {
+      this.wakeLockRequest = null;
+      if (this.wakeLockRetryRequested) {
+        this.wakeLockRetryRequested = false;
+        void this.requestWakeLock();
+      }
+    });
+
+    await this.wakeLockRequest;
   }
 
   private async releaseWakeLock(): Promise<void> {
+    this.wakeLockGeneration += 1;
+    this.wakeLockRetryRequested = false;
     const lock = this.wakeLock;
     this.wakeLock = null;
     if (!lock || lock.released) return;

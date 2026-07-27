@@ -15,7 +15,10 @@ export function getRemainingMs(session: ActiveSession, now = Date.now()): number
 }
 
 export function hasExpired(session: ActiveSession, now = Date.now()): boolean {
-  return session.mode === 'running' && getRemainingMs(session, now) <= 0;
+  return (
+    (session.mode === 'running' || session.mode === 'paused') &&
+    getRemainingMs(session, now) <= 0
+  );
 }
 
 export function getProgressPercent(session: ActiveSession, now = Date.now()): number {
