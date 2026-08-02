@@ -3,6 +3,8 @@ export type SessionMode = 'running' | 'paused' | 'awaiting-result';
 export type ResultKind = 'completed' | 'partial';
 export type AppView = 'start' | 'focus' | 'history' | 'settings';
 export type TimerMode = 'simple' | 'phased';
+export type SoundPreset = 'soft' | 'clear' | 'sparkle';
+export type AmbientSound = 'rain' | 'waves' | 'stream';
 
 export interface PhaseDraft {
   id: string;
@@ -25,6 +27,10 @@ export interface Settings {
   soundEnabled: boolean;
   phaseSoundEnabled: boolean;
   soundVolume: number;
+  soundPreset: SoundPreset;
+  ambientEnabled: boolean;
+  ambientSound: AmbientSound;
+  ambientVolume: number;
   defaultDurationMinutes: number;
   defaultTimerMode: TimerMode;
   tryFullscreenOnStart: boolean;

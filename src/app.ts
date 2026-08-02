@@ -1,10 +1,12 @@
 import type {
   ActiveSession,
+  AmbientSound,
   AppView,
   HistoryEntry,
   PhaseDraft,
   ResultKind,
   Settings,
+  SoundPreset,
   Theme,
   TimerMode,
 } from './types';
@@ -129,6 +131,7 @@ export class OneDrawApp {
   private isStarting = false;
   private phaseOperationLocked = false;
   private phaseTransitionPending = false;
+  private ambientPreviewing = false;
   private storageWarningShown = false;
   private migrationFailed = false;
   private wakeLock: WakeLockSentinel | null = null;
@@ -204,6 +207,7 @@ export class OneDrawApp {
   }
 
   private renderStart(): void {
+    this.stopAmbientPlayback();
     this.clearTimer();
     this.view = 'start';
     this.root.innerHTML = startView(
@@ -808,6 +812,7 @@ export class OneDrawApp {
       this.activeSession,
       this.settings.soundEnabled,
       this.settings.phaseSoundEnabled,
+      this.settings.ambientEnabled,
     );
     this.addLiveRegions();
     this.bindCommonNavigation();
@@ -851,6 +856,16 @@ export class OneDrawApp {
           .querySelector<HTMLButtonElement>('#toggle-phase-sound')
           ?.focus();
       });
+    this.requireElement('#toggle-ambient').addEventListener('click', () => {
+      this.settings = {
+        ...this.settings,
+        ambientEnabled: !this.settings.ambientEnabled,
+      };
+      if (this.settings.ambientEnabled) void this.audio.unlock();
+      this.saveSettings();
+      this.renderFocus();
+      this.root.querySelector<HTMLButtonElement>('#toggle-ambient')?.focus();
+    });
     this.requireElement('#toggle-fullscreen').addEventListener('click', () => {
       this.toggleFullscreen();
     });
@@ -874,10 +889,14 @@ export class OneDrawApp {
         announcer.textContent = `現在の工程は${phase.name}です。`;
       }
       if (this.settings.phaseSoundEnabled) {
-        void this.audio.playPhase(this.settings.soundVolume);
+        void this.audio.playPhase(
+          this.settings.soundVolume,
+          this.settings.soundPreset,
+        );
       }
     }
 
+    this.syncAmbientPlayback();
     if (this.activeSession.mode === 'running') void this.requestWakeLock();
   }
 
@@ -1213,9 +1232,13 @@ export class OneDrawApp {
       );
     }
     this.activeSession = awaitResult(this.activeSession, now);
+    this.audio.stopAmbient();
     if (!this.activeSession.completionSignalPlayed) {
       if (this.settings.soundEnabled) {
-        void this.audio.play(this.settings.soundVolume);
+        void this.audio.play(
+          this.settings.soundVolume,
+          this.settings.soundPreset,
+        );
       }
       this.activeSession = markCompletionSignalHandled(this.activeSession);
     }
@@ -1298,6 +1321,7 @@ export class OneDrawApp {
   }
 
   private renderHistory(): void {
+    this.stopAmbientPlayback();
     this.clearTimer();
     this.view = 'history';
     this.root.innerHTML = historyView(this.history.length, this.historyTab);
@@ -1745,6 +1769,7 @@ export class OneDrawApp {
   }
 
   private renderSettings(): void {
+    this.stopAmbientPlayback();
     this.clearTimer();
     this.view = 'settings';
     this.root.innerHTML = settingsView(this.settings, {
@@ -1762,10 +1787,24 @@ export class OneDrawApp {
       this.requireElement<HTMLInputElement>('#sound-enabled');
     const phaseSound =
       this.requireElement<HTMLInputElement>('#phase-sound-enabled');
+    const soundPreset =
+      this.requireElement<HTMLSelectElement>('#sound-preset');
+    const previewSound =
+      this.requireElement<HTMLButtonElement>('#preview-sound');
     const volume =
       this.requireElement<HTMLInputElement>('#sound-volume');
     const volumeOutput =
       this.requireElement<HTMLOutputElement>('#volume-output');
+    const ambientEnabled =
+      this.requireElement<HTMLInputElement>('#ambient-enabled');
+    const ambientSound =
+      this.requireElement<HTMLSelectElement>('#ambient-sound');
+    const previewAmbient =
+      this.requireElement<HTMLButtonElement>('#preview-ambient');
+    const ambientVolume =
+      this.requireElement<HTMLInputElement>('#ambient-volume');
+    const ambientVolumeOutput =
+      this.requireElement<HTMLOutputElement>('#ambient-volume-output');
     const defaultDuration =
       this.requireElement<HTMLInputElement>('#default-duration');
     const fullscreenStart =
@@ -1784,9 +1823,22 @@ export class OneDrawApp {
       this.selectedTimerMode = this.settings.defaultTimerMode;
       this.saveSettings();
     });
+    const syncEffectControls = (): void => {
+      const enabled = sound.checked || phaseSound.checked;
+      soundPreset.disabled = !enabled;
+      previewSound.disabled = !enabled;
+      volume.disabled = !enabled;
+    };
+    const syncAmbientControls = (): void => {
+      ambientSound.disabled = !ambientEnabled.checked;
+      previewAmbient.disabled = !ambientEnabled.checked;
+      ambientVolume.disabled = !ambientEnabled.checked;
+    };
+
     sound.addEventListener('change', () => {
       this.settings = { ...this.settings, soundEnabled: sound.checked };
       if (sound.checked) void this.audio.unlock();
+      syncEffectControls();
       this.saveSettings();
     });
     phaseSound.addEventListener('change', () => {
@@ -1795,7 +1847,21 @@ export class OneDrawApp {
         phaseSoundEnabled: phaseSound.checked,
       };
       if (phaseSound.checked) void this.audio.unlock();
+      syncEffectControls();
       this.saveSettings();
+    });
+    soundPreset.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        soundPreset: soundPreset.value as SoundPreset,
+      };
+      this.saveSettings();
+    });
+    previewSound.addEventListener('click', () => {
+      void this.audio.play(
+        this.settings.soundVolume,
+        this.settings.soundPreset,
+      );
     });
     volume.addEventListener('input', () => {
       const value = Math.min(1, Math.max(0, Number(volume.value)));
@@ -1803,6 +1869,83 @@ export class OneDrawApp {
       volumeOutput.textContent = `${Math.round(value * 100)}%`;
       this.saveSettings();
     });
+    ambientEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        ambientEnabled: ambientEnabled.checked,
+      };
+      if (ambientEnabled.checked) {
+        void this.audio.unlock();
+      } else {
+        this.stopAmbientPreview(previewAmbient);
+      }
+      syncAmbientControls();
+      this.saveSettings();
+    });
+    ambientSound.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        ambientSound: ambientSound.value as AmbientSound,
+      };
+      this.saveSettings();
+      if (this.ambientPreviewing) {
+        const requestedSound = this.settings.ambientSound;
+        void this.audio
+          .startAmbient(requestedSound, this.settings.ambientVolume)
+          .then((started) => {
+            if (
+              started ||
+              !this.ambientPreviewing ||
+              this.settings.ambientSound !== requestedSound
+            ) {
+              return;
+            }
+            this.stopAmbientPreview(previewAmbient);
+            this.showToast(
+              'この環境では環境音を再生できませんでした。',
+              'error',
+            );
+          });
+      }
+    });
+    previewAmbient.addEventListener('click', () => {
+      if (this.ambientPreviewing) {
+        this.stopAmbientPreview(previewAmbient);
+        return;
+      }
+      this.ambientPreviewing = true;
+      this.updateAmbientPreviewButton(previewAmbient);
+      const requestedSound = this.settings.ambientSound;
+      void this.audio
+        .startAmbient(
+          requestedSound,
+          this.settings.ambientVolume,
+        )
+        .then((started) => {
+          if (
+            started ||
+            !this.ambientPreviewing ||
+            this.settings.ambientSound !== requestedSound
+          ) {
+            return;
+          }
+          this.stopAmbientPreview(previewAmbient);
+          this.showToast(
+            'この環境では環境音を再生できませんでした。',
+            'error',
+          );
+        });
+    });
+    ambientVolume.addEventListener('input', () => {
+      const value = Math.min(1, Math.max(0, Number(ambientVolume.value)));
+      this.settings = { ...this.settings, ambientVolume: value };
+      ambientVolumeOutput.textContent = `${Math.round(value * 100)}%`;
+      if (this.ambientPreviewing) this.audio.setAmbientVolume(value);
+      this.saveSettings();
+    });
+
+    syncEffectControls();
+    syncAmbientControls();
 
     const commitDefaultDuration = (showError: boolean): void => {
       const value = Number(defaultDuration.value);
@@ -2153,12 +2296,45 @@ export class OneDrawApp {
     return value;
   }
 
+  private syncAmbientPlayback(): void {
+    const shouldPlay =
+      this.view === 'focus' &&
+      this.activeSession?.mode === 'running' &&
+      this.settings.ambientEnabled;
+    if (shouldPlay) {
+      void this.audio.startAmbient(
+        this.settings.ambientSound,
+        this.settings.ambientVolume,
+      );
+    } else if (!this.ambientPreviewing) {
+      this.audio.stopAmbient();
+    }
+  }
+
+  private stopAmbientPlayback(): void {
+    this.ambientPreviewing = false;
+    this.audio.stopAmbient();
+  }
+
+  private stopAmbientPreview(button?: HTMLButtonElement): void {
+    this.ambientPreviewing = false;
+    this.audio.stopAmbient();
+    if (button) this.updateAmbientPreviewButton(button);
+  }
+
+  private updateAmbientPreviewButton(button: HTMLButtonElement): void {
+    button.textContent = this.ambientPreviewing ? '停止' : '試聴';
+    button.setAttribute(
+      'aria-label',
+      this.ambientPreviewing ? '環境音の試聴を停止' : '環境音を試聴',
+    );
+  }
+
   private bindGlobalEvents(): void {
     const unlockAudio = (): void => {
       void this.audio.unlock().then((unlocked) => {
         if (!unlocked) return;
-        document.removeEventListener('pointerdown', unlockAudio, true);
-        document.removeEventListener('keydown', unlockAudio, true);
+        this.syncAmbientPlayback();
       });
     };
     document.addEventListener('pointerdown', unlockAudio, true);

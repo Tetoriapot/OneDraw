@@ -700,6 +700,7 @@ input[aria-invalid='true'] {
 
 .focus-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 20px;
 }
@@ -914,6 +915,27 @@ kbd {
   box-shadow: none;
 }
 
+.settings-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-group legend {
+  width: 100%;
+  padding: 18px 22px 0;
+  color: var(--muted-strong);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.settings-group + .setting-row {
+  border-top: 1px solid var(--line);
+}
+
 .setting-row {
   display: grid;
   min-height: 96px;
@@ -961,6 +983,34 @@ kbd {
   font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.setting-action-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-action-control select {
+  min-width: 0;
+}
+
+.audio-preview-button {
+  min-height: 44px;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+
+.settings-card select:disabled,
+.settings-card input:disabled,
+.settings-card button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.settings-card input[type='range']:disabled + output {
+  opacity: 0.52;
 }
 
 .setting-number {

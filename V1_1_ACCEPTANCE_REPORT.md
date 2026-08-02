@@ -95,3 +95,30 @@
 - 古いキャッシュ削除はOneDraw固有prefixへ限定
 
 OSのネットワークを切断する実機操作は自動化環境では行わず、生成済みService WorkerとSites Workerの応答・キャッシュ条件をビルド検証で確認した。
+
+## 音声設定拡張の追加確認 — 2026-08-02
+
+変更前の基準として7 files / 91 tests passedを確認してから実装した。
+
+- TypeScript: `tsc --noEmit` 成功
+- Vitest: 9 files / 104 tests passed
+  - 既存のtimer、session、phase engine、topic generator、history aggregateは全件維持
+  - storage / migration: 17
+  - backup: 16
+  - audio: 4
+  - settings / focus view: 3
+- Vite production build: 16 modules transformed
+- PWA生成: 8資産を含むバージョン付きService Workerを生成
+- Sites Worker検証: home、PWA shell、お題JSON、OG画像、favicon、404、リンク済み5資産が成功
+
+追加テストには次を含む。
+
+- 音声設定追加前のV2設定を読み、テーマ、既存音量、初期時間、初期タイマーモードを保持して新項目だけ補完
+- 補完移行の再実行で再書き込みしないこと、補完書き込み失敗時の旧設定・履歴・進行中セッション保持
+- 旧V2バックアップの補完読み込み、不正な音声設定の拒否、置換時の新音声設定復元
+- 3種類の完了音・工程音が異なるパターンを持つこと
+- 3種類の環境音が異なる生成設定を持つこと、同じ環境音の二重起動防止、種類変更・停止時の旧音源停止
+- Web Audioがない環境でも音声処理の例外を外へ漏らさないこと
+- 設定画面の効果音・環境音選択、試聴操作、環境音OFF時の関連操作無効化
+
+環境音は既定OFFとし、タイマー実行中だけ再生する。再読み込み直後はブラウザの自動再生制限に従い、最初のポインターまたはキーボード操作後に再開する。

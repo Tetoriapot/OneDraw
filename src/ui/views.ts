@@ -192,6 +192,7 @@ export function focusView(
   session: ActiveSession,
   soundEnabled: boolean,
   phaseSoundEnabled: boolean,
+  ambientEnabled: boolean,
 ): string {
   const now = Date.now();
   const remaining = getRemainingMs(session, now);
@@ -310,6 +311,10 @@ export function focusView(
             `
             : ''
         }
+        <button class="tool-button" id="toggle-ambient" type="button" aria-pressed="${ambientEnabled}">
+          <span aria-hidden="true">${ambientEnabled ? '≈' : '×'}</span>
+          <span>環境音 ${ambientEnabled ? 'ON' : 'OFF'}</span>
+        </button>
         <button class="tool-button" id="toggle-fullscreen" type="button">
           <span aria-hidden="true">□</span>
           <span id="fullscreen-label">全画面にする</span>
@@ -468,47 +473,125 @@ export function settingsView(
           </select>
         </div>
 
-        <div class="setting-row">
-          <div>
-            <label for="sound-enabled">完了音</label>
-            <p>時間終了時に短い音を鳴らします。</p>
-          </div>
-          <label class="switch">
-            <input id="sound-enabled" type="checkbox" ${settings.soundEnabled ? 'checked' : ''} />
-            <span aria-hidden="true"></span>
-            <span class="sr-only">完了音を有効にする</span>
-          </label>
-        </div>
+        <fieldset class="settings-group">
+          <legend>効果音</legend>
 
-        <div class="setting-row">
-          <div>
-            <label for="phase-sound-enabled">工程切替音</label>
-            <p>次の工程へ進むときに、完了音とは違う短い音を鳴らします。</p>
+          <div class="setting-row">
+            <div>
+              <label for="sound-enabled">完了音</label>
+              <p>時間終了時に短い音を鳴らします。</p>
+            </div>
+            <label class="switch">
+              <input id="sound-enabled" type="checkbox" ${settings.soundEnabled ? 'checked' : ''} />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">完了音を有効にする</span>
+            </label>
           </div>
-          <label class="switch">
-            <input id="phase-sound-enabled" type="checkbox" ${settings.phaseSoundEnabled ? 'checked' : ''} />
-            <span aria-hidden="true"></span>
-            <span class="sr-only">工程切替音を有効にする</span>
-          </label>
-        </div>
 
-        <div class="setting-row">
-          <div>
-            <label for="sound-volume">音量</label>
-            <p>完了音と工程切替音の大きさです。</p>
+          <div class="setting-row">
+            <div>
+              <label for="phase-sound-enabled">工程切替音</label>
+              <p>次の工程へ進むときに、完了音とは違う短い音を鳴らします。</p>
+            </div>
+            <label class="switch">
+              <input id="phase-sound-enabled" type="checkbox" ${settings.phaseSoundEnabled ? 'checked' : ''} />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">工程切替音を有効にする</span>
+            </label>
           </div>
-          <div class="range-control">
-            <input
-              id="sound-volume"
-              type="range"
-              min="0"
-              max="1"
-              step="0.1"
-              value="${settings.soundVolume}"
-            />
-            <output id="volume-output" for="sound-volume">${Math.round(settings.soundVolume * 100)}%</output>
+
+          <div class="setting-row">
+            <div>
+              <label for="sound-preset">効果音の種類</label>
+              <p>完了音と工程切替音の音色を選びます。</p>
+            </div>
+            <div class="setting-action-control">
+              <select id="sound-preset" name="sound-preset" ${settings.soundEnabled || settings.phaseSoundEnabled ? '' : 'disabled'}>
+                <option value="soft" ${settings.soundPreset === 'soft' ? 'selected' : ''}>やわらかい</option>
+                <option value="clear" ${settings.soundPreset === 'clear' ? 'selected' : ''}>澄んだベル</option>
+                <option value="sparkle" ${settings.soundPreset === 'sparkle' ? 'selected' : ''}>きらめき</option>
+              </select>
+              <button class="secondary-button audio-preview-button" id="preview-sound" type="button" aria-label="効果音を試聴" ${settings.soundEnabled || settings.phaseSoundEnabled ? '' : 'disabled'}>
+                試聴
+              </button>
+            </div>
           </div>
-        </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="sound-volume">効果音の音量</label>
+              <p>完了音と工程切替音の大きさです。</p>
+            </div>
+            <div class="range-control">
+              <input
+                id="sound-volume"
+                type="range"
+                min="0"
+                max="1"
+                step="0.1"
+                value="${settings.soundVolume}"
+                ${settings.soundEnabled || settings.phaseSoundEnabled ? '' : 'disabled'}
+              />
+              <output id="volume-output" for="sound-volume">${Math.round(settings.soundVolume * 100)}%</output>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-group">
+          <legend>環境音BGM</legend>
+
+          <div class="setting-row">
+            <div>
+              <label for="ambient-enabled">環境音BGM</label>
+              <p>集中タイマーの実行中だけ、環境音を繰り返し再生します。</p>
+            </div>
+            <label class="switch">
+              <input id="ambient-enabled" type="checkbox" ${settings.ambientEnabled ? 'checked' : ''} />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">環境音BGMを有効にする</span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="ambient-sound">環境音の種類</label>
+              <p>外部通信を使わず、端末内で生成する環境音です。</p>
+            </div>
+            <div class="setting-action-control">
+              <select id="ambient-sound" name="ambient-sound" ${settings.ambientEnabled ? '' : 'disabled'}>
+                <option value="rain" ${settings.ambientSound === 'rain' ? 'selected' : ''}>雨音</option>
+                <option value="waves" ${settings.ambientSound === 'waves' ? 'selected' : ''}>波音</option>
+                <option value="stream" ${settings.ambientSound === 'stream' ? 'selected' : ''}>せせらぎ</option>
+              </select>
+              <button
+                class="secondary-button audio-preview-button"
+                id="preview-ambient"
+                type="button"
+                aria-label="環境音を試聴"
+                ${settings.ambientEnabled ? '' : 'disabled'}
+              >試聴</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="ambient-volume">環境音の音量</label>
+              <p>効果音とは別に、背景で流す音の大きさを調整します。</p>
+            </div>
+            <div class="range-control">
+              <input
+                id="ambient-volume"
+                type="range"
+                min="0"
+                max="1"
+                step="0.1"
+                value="${settings.ambientVolume}"
+                ${settings.ambientEnabled ? '' : 'disabled'}
+              />
+              <output id="ambient-volume-output" for="ambient-volume">${Math.round(settings.ambientVolume * 100)}%</output>
+            </div>
+          </div>
+        </fieldset>
 
         <div class="setting-row">
           <div>

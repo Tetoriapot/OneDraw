@@ -4,8 +4,10 @@ import type {
   LegacyActiveSessionV1,
   LegacyHistoryEntryV1,
   LegacySettingsV1,
+  AmbientSound,
   SessionPhase,
   Settings,
+  SoundPreset,
   Theme,
   TimerMode,
 } from '../types';
@@ -33,6 +35,10 @@ export const DEFAULT_SETTINGS: Settings = {
   soundEnabled: true,
   phaseSoundEnabled: true,
   soundVolume: 0.6,
+  soundPreset: 'soft',
+  ambientEnabled: false,
+  ambientSound: 'rain',
+  ambientVolume: 0.3,
   defaultDurationMinutes: 60,
   defaultTimerMode: 'simple',
   tryFullscreenOnStart: false,
@@ -102,6 +108,14 @@ function isTimerMode(value: unknown): value is TimerMode {
   return value === 'simple' || value === 'phased';
 }
 
+function isSoundPreset(value: unknown): value is SoundPreset {
+  return value === 'soft' || value === 'clear' || value === 'sparkle';
+}
+
+function isAmbientSound(value: unknown): value is AmbientSound {
+  return value === 'rain' || value === 'waves' || value === 'stream';
+}
+
 function isSessionMode(value: unknown): value is ActiveSession['mode'] {
   return (
     value === 'running' ||
@@ -126,7 +140,19 @@ function isValidLegacySettings(value: unknown): value is LegacySettingsV1 {
   );
 }
 
-export function isValidSettings(value: unknown): value is Settings {
+type SettingsV2Base = Pick<
+  Settings,
+  | 'version'
+  | 'theme'
+  | 'soundEnabled'
+  | 'phaseSoundEnabled'
+  | 'soundVolume'
+  | 'defaultDurationMinutes'
+  | 'defaultTimerMode'
+  | 'tryFullscreenOnStart'
+>;
+
+function isValidSettingsV2Base(value: unknown): value is SettingsV2Base {
   if (!isRecord(value)) return false;
   return (
     value.version === 2 &&
@@ -144,14 +170,47 @@ export function isValidSettings(value: unknown): value is Settings {
   );
 }
 
+export function isValidSettings(value: unknown): value is Settings {
+  if (!isValidSettingsV2Base(value) || !isRecord(value)) return false;
+  const record = value as SettingsV2Base & Record<string, unknown>;
+  return (
+    isSoundPreset(record.soundPreset) &&
+    typeof record.ambientEnabled === 'boolean' &&
+    isAmbientSound(record.ambientSound) &&
+    isFiniteNumber(record.ambientVolume) &&
+    record.ambientVolume >= 0 &&
+    record.ambientVolume <= 1
+  );
+}
+
 export function normalizeSettings(value: unknown): Settings | null {
   if (isValidSettings(value)) return value;
+  if (
+    isValidSettingsV2Base(value) &&
+    isRecord(value) &&
+    !('soundPreset' in value) &&
+    !('ambientEnabled' in value) &&
+    !('ambientSound' in value) &&
+    !('ambientVolume' in value)
+  ) {
+    return {
+      ...value,
+      soundPreset: DEFAULT_SETTINGS.soundPreset,
+      ambientEnabled: DEFAULT_SETTINGS.ambientEnabled,
+      ambientSound: DEFAULT_SETTINGS.ambientSound,
+      ambientVolume: DEFAULT_SETTINGS.ambientVolume,
+    };
+  }
   if (!isValidLegacySettings(value)) return null;
   return {
     ...value,
     version: 2,
     phaseSoundEnabled: true,
     defaultTimerMode: 'simple',
+    soundPreset: DEFAULT_SETTINGS.soundPreset,
+    ambientEnabled: DEFAULT_SETTINGS.ambientEnabled,
+    ambientSound: DEFAULT_SETTINGS.ambientSound,
+    ambientVolume: DEFAULT_SETTINGS.ambientVolume,
   };
 }
 
@@ -397,9 +456,13 @@ export function migrateStorage(storage: Storage | null): MigrationResult {
   };
   if (!storage) return failed;
 
-  const currentSettings = normalizeSettings(
-    parseStoredValue(storage, STORAGE_KEYS.settings),
+  const currentSettingsRaw = parseStoredValue(
+    storage,
+    STORAGE_KEYS.settings,
   );
+  const currentSettings = normalizeSettings(currentSettingsRaw);
+  const currentSettingsNeedsWrite =
+    currentSettings !== null && !isValidSettings(currentSettingsRaw);
   const currentHistoryRaw = parseStoredValue(storage, STORAGE_KEYS.history);
   const currentHistory = Array.isArray(currentHistoryRaw)
     ? normalizeHistory(currentHistoryRaw)
@@ -430,6 +493,12 @@ export function migrateStorage(storage: Storage | null): MigrationResult {
 
   if (currentSettings !== null && currentHistory !== null) {
     const markerWrites: StorageWrite[] = [];
+    if (currentSettingsNeedsWrite) {
+      markerWrites.push({
+        key: STORAGE_KEYS.settings,
+        value: currentSettings,
+      });
+    }
     if (schemaVersion !== 2) {
       markerWrites.push({ key: STORAGE_KEYS.schemaVersion, value: 2 });
     }

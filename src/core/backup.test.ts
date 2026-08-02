@@ -90,6 +90,47 @@ describe('バックアップ形式', () => {
     expect(parsed.backup?.data.history[0]?.topic).toBe('夏祭り');
   });
 
+  it('音声拡張前のV2バックアップを読み、新しい設定だけ補完する', () => {
+    const backup = createBackup(
+      { ...DEFAULT_SETTINGS, theme: 'light', defaultDurationMinutes: 90 },
+      [entry('legacy-audio')],
+      createDefaultTopicGeneratorState(),
+    );
+    const legacy = structuredClone(backup) as unknown as {
+      data: { settings: Record<string, unknown> };
+    };
+    delete legacy.data.settings.soundPreset;
+    delete legacy.data.settings.ambientEnabled;
+    delete legacy.data.settings.ambientSound;
+    delete legacy.data.settings.ambientVolume;
+
+    const parsed = parseBackupText(JSON.stringify(legacy));
+    expect(parsed.ok).toBe(true);
+    expect(parsed.backup?.data.settings).toMatchObject({
+      theme: 'light',
+      defaultDurationMinutes: 90,
+      soundPreset: 'soft',
+      ambientEnabled: false,
+      ambientSound: 'rain',
+      ambientVolume: 0.3,
+    });
+  });
+
+  it('不正な効果音・環境音設定を含むバックアップを拒否する', () => {
+    const backup = createBackup(
+      DEFAULT_SETTINGS,
+      [entry('invalid-audio')],
+      createDefaultTopicGeneratorState(),
+    );
+    const invalid = structuredClone(backup) as unknown as {
+      data: { settings: Record<string, unknown> };
+    };
+    invalid.data.settings.soundPreset = 'unknown';
+    invalid.data.settings.ambientVolume = 9;
+
+    expect(parseBackupText(JSON.stringify(invalid)).ok).toBe(false);
+  });
+
   it.each([
     ['壊れたJSON', '{broken'],
     [
@@ -184,7 +225,14 @@ describe('バックアップの追加と置換', () => {
     const storage = new MemoryStorage();
     storage.setItem(STORAGE_KEYS.activeSession, '{"keep":true}');
     const backup = createBackup(
-      { ...DEFAULT_SETTINGS, theme: 'light' },
+      {
+        ...DEFAULT_SETTINGS,
+        theme: 'light',
+        soundPreset: 'sparkle',
+        ambientEnabled: true,
+        ambientSound: 'waves',
+        ambientVolume: 0.7,
+      },
       [entry('new')],
       createDefaultTopicGeneratorState(),
     );
@@ -192,6 +240,10 @@ describe('バックアップの追加と置換', () => {
     expect(storage.getItem(STORAGE_KEYS.activeSession)).toBe('{"keep":true}');
     expect(JSON.parse(storage.getItem(STORAGE_KEYS.settings) ?? '{}')).toMatchObject({
       theme: 'light',
+      soundPreset: 'sparkle',
+      ambientEnabled: true,
+      ambientSound: 'waves',
+      ambientVolume: 0.7,
     });
     expect(JSON.parse(storage.getItem(STORAGE_KEYS.history) ?? '[]')).toHaveLength(
       1,

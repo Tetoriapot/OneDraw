@@ -40,6 +40,15 @@ class MemoryStorage implements Storage {
   }
 }
 
+function settingsBeforeAudioExtension(): Record<string, unknown> {
+  const settings: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  delete settings.soundPreset;
+  delete settings.ambientEnabled;
+  delete settings.ambientSound;
+  delete settings.ambientVolume;
+  return settings;
+}
+
 describe('LocalStorage復元', () => {
   it('実行中のセッションを復元する', () => {
     const storage = new MemoryStorage();
@@ -91,6 +100,42 @@ describe('LocalStorage復元', () => {
     storage.setItem(
       STORAGE_KEYS.settings,
       JSON.stringify({ ...DEFAULT_SETTINGS, soundVolume: 99 }),
+    );
+    expect(readSettings(storage)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('音声拡張前のV2設定を保ち、新しい項目だけ補完する', () => {
+    const storage = new MemoryStorage();
+    const previous = {
+      ...settingsBeforeAudioExtension(),
+      theme: 'light',
+      soundEnabled: false,
+      phaseSoundEnabled: false,
+      soundVolume: 0.4,
+      defaultDurationMinutes: 90,
+      defaultTimerMode: 'phased',
+      tryFullscreenOnStart: true,
+    };
+    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(previous));
+
+    expect(readSettings(storage)).toEqual({
+      ...previous,
+      soundPreset: 'soft',
+      ambientEnabled: false,
+      ambientSound: 'rain',
+      ambientVolume: 0.3,
+    });
+  });
+
+  it('不正な効果音・環境音設定を既定値へ戻す', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        soundPreset: 'unknown',
+        ambientVolume: 2,
+      }),
     );
     expect(readSettings(storage)).toEqual(DEFAULT_SETTINGS);
   });
@@ -200,6 +245,10 @@ describe('V1からV2への非破壊移行', () => {
       theme: 'light',
       phaseSoundEnabled: true,
       defaultTimerMode: 'simple',
+      soundPreset: 'soft',
+      ambientEnabled: false,
+      ambientSound: 'rain',
+      ambientVolume: 0.3,
     });
     expect(readActiveSession(storage)).toMatchObject({
       version: 2,
@@ -311,6 +360,97 @@ describe('V1からV2への非破壊移行', () => {
       2,
     );
     expect(readActiveSession(storage)).toBeNull();
+  });
+
+  it('音声拡張前のV2設定だけを書き換え、履歴と進行中セッションを保つ', () => {
+    const storage = new MemoryStorage();
+    const previousSettings = {
+      ...settingsBeforeAudioExtension(),
+      theme: 'light',
+      defaultDurationMinutes: 30,
+    };
+    const session = createSession('保存中', 30, 1_000, 'keep-session');
+    storage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify(previousSettings),
+    );
+    storage.setItem(STORAGE_KEYS.history, '[]');
+    storage.setItem(STORAGE_KEYS.activeSession, JSON.stringify(session));
+    storage.setItem(STORAGE_KEYS.schemaVersion, '2');
+    storage.setItem(
+      STORAGE_KEYS.migrationState,
+      JSON.stringify({
+        schemaVersion: 2,
+        completed: true,
+        completedAt: '2026-08-02T00:00:00.000Z',
+      }),
+    );
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: true,
+      succeeded: true,
+      migratedActiveSession: true,
+    });
+    expect(JSON.parse(storage.getItem(STORAGE_KEYS.settings) ?? '{}')).toEqual({
+      ...previousSettings,
+      soundPreset: 'soft',
+      ambientEnabled: false,
+      ambientSound: 'rain',
+      ambientVolume: 0.3,
+    });
+    expect(storage.getItem(STORAGE_KEYS.activeSession)).toBe(
+      JSON.stringify(session),
+    );
+    expect(storage.getItem(STORAGE_KEYS.history)).toBe('[]');
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: false,
+      succeeded: true,
+      migratedActiveSession: true,
+    });
+  });
+
+  it('音声設定の補完書込みに失敗しても旧設定・履歴・進行中セッションを保つ', () => {
+    const base = new MemoryStorage();
+    const previousSettings = settingsBeforeAudioExtension();
+    const session = createSession('保持', 30, 1_000, 'keep-on-failure');
+    base.setItem(STORAGE_KEYS.settings, JSON.stringify(previousSettings));
+    base.setItem(STORAGE_KEYS.history, '[]');
+    base.setItem(STORAGE_KEYS.activeSession, JSON.stringify(session));
+    base.setItem(STORAGE_KEYS.schemaVersion, '2');
+    base.setItem(
+      STORAGE_KEYS.migrationState,
+      JSON.stringify({
+        schemaVersion: 2,
+        completed: true,
+        completedAt: '2026-08-02T00:00:00.000Z',
+      }),
+    );
+    const storage = {
+      get length() {
+        return base.length;
+      },
+      clear: () => base.clear(),
+      getItem: (key: string) => base.getItem(key),
+      key: (index: number) => base.key(index),
+      removeItem: (key: string) => base.removeItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === STORAGE_KEYS.settings) throw new Error('quota');
+        base.setItem(key, value);
+      },
+    } satisfies Storage;
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: true,
+      succeeded: false,
+    });
+    expect(base.getItem(STORAGE_KEYS.settings)).toBe(
+      JSON.stringify(previousSettings),
+    );
+    expect(base.getItem(STORAGE_KEYS.activeSession)).toBe(
+      JSON.stringify(session),
+    );
+    expect(base.getItem(STORAGE_KEYS.history)).toBe('[]');
   });
 
   it('移行書込み失敗時に旧データと既存V2データを保つ', () => {

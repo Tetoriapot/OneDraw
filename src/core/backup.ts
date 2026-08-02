@@ -4,6 +4,7 @@ import {
   isValidHistoryEntry,
   isValidSettings,
   normalizeHistory,
+  normalizeSettings,
   STORAGE_KEYS,
   writeStorageTransaction,
 } from './storage';
@@ -133,6 +134,11 @@ export function parseBackupText(
     return invalid();
   }
 
+  const normalizedSettings =
+    isRecord(value) && isRecord(value.data)
+      ? normalizeSettings(value.data.settings)
+      : null;
+
   if (
     hasDangerousKey(value) ||
     !isRecord(value) ||
@@ -141,7 +147,7 @@ export function parseBackupText(
     typeof value.exportedAt !== 'string' ||
     Number.isNaN(Date.parse(value.exportedAt)) ||
     !isRecord(value.data) ||
-    !isValidSettings(value.data.settings) ||
+    normalizedSettings === null ||
     !Array.isArray(value.data.history) ||
     value.data.history.length > HISTORY_LIMIT ||
     !value.data.history.every(isValidHistoryEntry)
@@ -165,7 +171,7 @@ export function parseBackupText(
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: value.exportedAt,
     data: {
-      settings: structuredClone(value.data.settings),
+      settings: structuredClone(normalizedSettings),
       history: value.data.history.map((entry) => structuredClone(entry)),
       topicGenerator,
     },
