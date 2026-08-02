@@ -109,7 +109,9 @@ export function startView(
                       data-duration="${minutes}"
                       aria-pressed="${selectedDuration === minutes}"
                     >
-                      <strong>${minutes}</strong><span>分</span>
+                      <span class="preset-label">
+                        <strong>${minutes}</strong><span class="preset-unit">分</span>
+                      </span>
                     </button>
                   `,
                 )
