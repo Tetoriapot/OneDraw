@@ -705,6 +705,46 @@ input[aria-invalid='true'] {
   margin-top: 20px;
 }
 
+.focus-ambient-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-right: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-soft) 68%, transparent);
+}
+
+.focus-ambient-volume {
+  display: grid;
+  grid-template-columns: auto minmax(96px, 140px) 38px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.focus-ambient-volume label,
+.focus-ambient-volume output {
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.focus-ambient-volume input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.focus-ambient-volume input:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.focus-ambient-volume output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .tool-button {
   display: inline-flex;
   align-items: center;
@@ -1290,6 +1330,11 @@ kbd {
     justify-content: center;
   }
 
+  .focus-ambient-control {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+
   .panel-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -1343,6 +1388,15 @@ kbd {
   .focus-tools {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .focus-ambient-control {
+    width: 100%;
+  }
+
+  .focus-ambient-volume {
+    flex: 1;
+    grid-template-columns: auto minmax(0, 1fr) 38px;
   }
 
   .shortcut {

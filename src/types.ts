@@ -4,7 +4,15 @@ export type ResultKind = 'completed' | 'partial';
 export type AppView = 'start' | 'focus' | 'history' | 'settings';
 export type TimerMode = 'simple' | 'phased';
 export type SoundPreset = 'soft' | 'clear' | 'sparkle';
-export type AmbientSound = 'rain' | 'waves' | 'stream';
+export const AMBIENT_SOUND_VALUES = [
+  'rain',
+  'waves',
+  'stream',
+  'wind',
+  'pink-noise',
+  'brown-noise',
+] as const;
+export type AmbientSound = (typeof AMBIENT_SOUND_VALUES)[number];
 
 export interface PhaseDraft {
   id: string;

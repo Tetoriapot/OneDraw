@@ -62,7 +62,13 @@ export const SOUND_PATTERNS = {
   { completion: TonePattern; phase: TonePattern }
 >;
 
-type NoiseColor = 'white' | 'brown' | 'water';
+type NoiseColor =
+  | 'white'
+  | 'waves'
+  | 'water'
+  | 'wind'
+  | 'pink'
+  | 'brown';
 
 export const AMBIENT_PROFILES = {
   rain: {
@@ -73,7 +79,7 @@ export const AMBIENT_PROFILES = {
     gainMultiplier: 0.12,
   },
   waves: {
-    noise: 'brown',
+    noise: 'waves',
     filterType: 'lowpass',
     frequency: 950,
     q: 0.6,
@@ -84,6 +90,27 @@ export const AMBIENT_PROFILES = {
     filterType: 'bandpass',
     frequency: 1750,
     q: 0.55,
+    gainMultiplier: 0.15,
+  },
+  wind: {
+    noise: 'wind',
+    filterType: 'lowpass',
+    frequency: 900,
+    q: 0.35,
+    gainMultiplier: 0.13,
+  },
+  'pink-noise': {
+    noise: 'pink',
+    filterType: 'lowpass',
+    frequency: 6200,
+    q: 0.25,
+    gainMultiplier: 0.095,
+  },
+  'brown-noise': {
+    noise: 'brown',
+    filterType: 'lowpass',
+    frequency: 520,
+    q: 0.4,
     gainMultiplier: 0.15,
   },
 } as const satisfies Record<
@@ -107,6 +134,7 @@ interface AmbientPlayback {
 export class CompletionAudio {
   private context: AudioContext | null = null;
   private ambientPlayback: AmbientPlayback | null = null;
+  private readonly ambientBuffers = new Map<AmbientSound, AudioBuffer>();
   private ambientGeneration = 0;
 
   async unlock(): Promise<boolean> {
@@ -119,6 +147,11 @@ export class CompletionAudio {
           }
         ).webkitAudioContext;
       if (!AudioContextConstructor) return false;
+      if (this.context?.state === 'closed') {
+        this.stopAmbientNodes();
+        this.context = null;
+        this.ambientBuffers.clear();
+      }
       this.context ??= new AudioContextConstructor();
       if (this.context.state !== 'running') {
         await this.context.resume();
@@ -159,7 +192,7 @@ export class CompletionAudio {
     try {
       const profile = AMBIENT_PROFILES[sound];
       const source = this.context.createBufferSource();
-      source.buffer = this.createNoiseBuffer(profile.noise);
+      source.buffer = this.getAmbientBuffer(sound);
       source.loop = true;
 
       const filter = this.context.createBiquadFilter();
@@ -260,10 +293,13 @@ export class CompletionAudio {
     );
     const data = buffer.getChannelData(0);
     let last = 0;
+    let pink0 = 0;
+    let pink1 = 0;
+    let pink2 = 0;
 
     for (let index = 0; index < length; index += 1) {
       const white = Math.random() * 2 - 1;
-      if (noise === 'brown') {
+      if (noise === 'waves') {
         last = (last + 0.025 * white) / 1.025;
         const swell =
           0.38 +
@@ -274,15 +310,51 @@ export class CompletionAudio {
       } else if (noise === 'water') {
         last = last * 0.62 + white * 0.38;
         data[index] = white * 0.48 + last * 0.52;
+      } else if (noise === 'wind') {
+        last = last * 0.985 + white * 0.015;
+        const time = index / this.context.sampleRate;
+        const gust =
+          0.34 +
+          0.66 * ((Math.sin(time * Math.PI * 0.24 - Math.PI / 2) + 1) / 2);
+        data[index] = last * 5.2 * gust;
+      } else if (noise === 'pink') {
+        pink0 = 0.99765 * pink0 + white * 0.099046;
+        pink1 = 0.963 * pink1 + white * 0.2965164;
+        pink2 = 0.57 * pink2 + white * 1.0526913;
+        data[index] = (pink0 + pink1 + pink2 + white * 0.1848) * 0.18;
+      } else if (noise === 'brown') {
+        last = (last + 0.02 * white) / 1.02;
+        data[index] = last * 3.5;
       } else {
         data[index] = white;
       }
     }
+
+    const fadeLength = Math.min(
+      Math.floor(this.context.sampleRate * 0.025),
+      Math.floor(length / 2),
+    );
+    for (let index = 0; index < fadeLength; index += 1) {
+      const scale = index / Math.max(1, fadeLength - 1);
+      data[index] = (data[index] ?? 0) * scale;
+      const endingIndex = length - index - 1;
+      data[endingIndex] = (data[endingIndex] ?? 0) * scale;
+    }
+    return buffer;
+  }
+
+  private getAmbientBuffer(sound: AmbientSound): AudioBuffer {
+    const cached = this.ambientBuffers.get(sound);
+    if (cached) return cached;
+    const buffer = this.createNoiseBuffer(AMBIENT_PROFILES[sound].noise);
+    this.ambientBuffers.set(sound, buffer);
     return buffer;
   }
 
   private getAmbientGain(sound: AmbientSound, volume: number): number {
-    const normalized = Math.min(1, Math.max(0, volume));
+    const normalized = Number.isFinite(volume)
+      ? Math.min(1, Math.max(0, volume))
+      : 0;
     return Math.max(
       0.0001,
       normalized * AMBIENT_PROFILES[sound].gainMultiplier,

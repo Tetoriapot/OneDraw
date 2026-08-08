@@ -140,6 +140,22 @@ describe('LocalStorage復元', () => {
     expect(readSettings(storage)).toEqual(DEFAULT_SETTINGS);
   });
 
+  it.each(['wind', 'pink-noise', 'brown-noise'] as const)(
+    '追加した環境音 %s を保存設定から復元する',
+    (ambientSound) => {
+      const storage = new MemoryStorage();
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        ambientEnabled: true,
+        ambientSound,
+        ambientVolume: 0.5,
+      };
+      storage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+
+      expect(readSettings(storage)).toEqual(settings);
+    },
+  );
+
   it('壊れた履歴から有効な項目だけを読み込む', () => {
     const storage = new MemoryStorage();
     const validEntry = {

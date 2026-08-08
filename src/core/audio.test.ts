@@ -24,11 +24,14 @@ describe('効果音プリセット', () => {
 });
 
 describe('環境音プロファイル', () => {
-  it('雨音・波音・せせらぎに異なる生成設定を持つ', () => {
+  it('6種類の環境音に異なる生成設定を持つ', () => {
     expect(Object.keys(AMBIENT_PROFILES)).toEqual([
       'rain',
       'waves',
       'stream',
+      'wind',
+      'pink-noise',
+      'brown-noise',
     ]);
     expect(
       new Set(
@@ -36,7 +39,7 @@ describe('環境音プロファイル', () => {
           JSON.stringify(profile),
         ),
       ).size,
-    ).toBe(3);
+    ).toBe(6);
   });
 
   it('Web Audioがない環境でも例外を外へ漏らさない', async () => {
@@ -93,24 +96,35 @@ describe('環境音プロファイル', () => {
     }
 
     const sources: FakeSource[] = [];
-    const context = {
-      state: 'running',
-      currentTime: 0,
-      sampleRate: 40,
-      destination: new FakeNode(),
-      resume: async () => undefined,
-      createBufferSource: () => {
-        const source = new FakeSource();
-        sources.push(source);
-        return source;
-      },
-      createBiquadFilter: () => new FakeFilter(),
-      createGain: () => new FakeGain(),
-      createBuffer: (_channels: number, length: number) => ({
-        getChannelData: () => new Float32Array(length),
-      }),
-    } as unknown as AudioContext;
+    const contextStates: Array<{ value: AudioContextState }> = [];
+    const contexts: AudioContext[] = [];
     const AudioContextConstructor = function AudioContextConstructor() {
+      const contextState: { value: AudioContextState } = {
+        value: 'running',
+      };
+      contextStates.push(contextState);
+      const context = {
+        get state() {
+          return contextState.value;
+        },
+        currentTime: 0,
+        sampleRate: 40,
+        destination: new FakeNode(),
+        resume: async () => {
+          contextState.value = 'running';
+        },
+        createBufferSource: () => {
+          const source = new FakeSource();
+          sources.push(source);
+          return source;
+        },
+        createBiquadFilter: () => new FakeFilter(),
+        createGain: () => new FakeGain(),
+        createBuffer: (_channels: number, length: number) => ({
+          getChannelData: () => new Float32Array(length),
+        }),
+      } as unknown as AudioContext;
+      contexts.push(context);
       return context;
     } as unknown as typeof AudioContext;
     const originalWindow = Object.getOwnPropertyDescriptor(
@@ -132,8 +146,29 @@ describe('環境音プロファイル', () => {
       expect(sources).toHaveLength(2);
       expect(sources[0]?.stopCount).toBe(1);
 
+      for (const sound of [
+        'stream',
+        'wind',
+        'pink-noise',
+        'brown-noise',
+      ] as const) {
+        await expect(audio.startAmbient(sound, 0.3)).resolves.toBe(true);
+      }
+      expect(sources).toHaveLength(6);
+      sources.slice(0, -1).forEach((source) => {
+        expect(source.stopCount).toBe(1);
+      });
+
+      const firstContextState = contextStates[0];
+      if (!firstContextState) throw new Error('missing first audio context');
+      firstContextState.value = 'closed';
+      await expect(audio.startAmbient('brown-noise', 0.4)).resolves.toBe(true);
+      expect(contexts).toHaveLength(2);
+      expect(sources).toHaveLength(7);
+      expect(sources[5]?.stopCount).toBe(1);
+
       audio.stopAmbient();
-      expect(sources[1]?.stopCount).toBe(1);
+      expect(sources[6]?.stopCount).toBe(1);
     } finally {
       if (originalWindow) {
         Object.defineProperty(globalThis, 'window', originalWindow);

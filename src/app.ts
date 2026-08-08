@@ -813,6 +813,7 @@ export class OneDrawApp {
       this.settings.soundEnabled,
       this.settings.phaseSoundEnabled,
       this.settings.ambientEnabled,
+      this.settings.ambientVolume,
     );
     this.addLiveRegions();
     this.bindCommonNavigation();
@@ -865,6 +866,19 @@ export class OneDrawApp {
       this.saveSettings();
       this.renderFocus();
       this.root.querySelector<HTMLButtonElement>('#toggle-ambient')?.focus();
+    });
+    const focusAmbientVolume =
+      this.requireElement<HTMLInputElement>('#focus-ambient-volume');
+    const focusAmbientVolumeOutput =
+      this.requireElement<HTMLOutputElement>(
+        '#focus-ambient-volume-output',
+      );
+    focusAmbientVolume.addEventListener('input', () => {
+      this.updateAmbientVolume(
+        Number(focusAmbientVolume.value),
+        focusAmbientVolume,
+        focusAmbientVolumeOutput,
+      );
     });
     this.requireElement('#toggle-fullscreen').addEventListener('click', () => {
       this.toggleFullscreen();
@@ -1937,11 +1951,11 @@ export class OneDrawApp {
         });
     });
     ambientVolume.addEventListener('input', () => {
-      const value = Math.min(1, Math.max(0, Number(ambientVolume.value)));
-      this.settings = { ...this.settings, ambientVolume: value };
-      ambientVolumeOutput.textContent = `${Math.round(value * 100)}%`;
-      if (this.ambientPreviewing) this.audio.setAmbientVolume(value);
-      this.saveSettings();
+      this.updateAmbientVolume(
+        Number(ambientVolume.value),
+        ambientVolume,
+        ambientVolumeOutput,
+      );
     });
 
     syncEffectControls();
@@ -2309,6 +2323,22 @@ export class OneDrawApp {
     } else if (!this.ambientPreviewing) {
       this.audio.stopAmbient();
     }
+  }
+
+  private updateAmbientVolume(
+    value: number,
+    input: HTMLInputElement,
+    output: HTMLOutputElement,
+  ): void {
+    const normalized = Number.isFinite(value)
+      ? Math.min(1, Math.max(0, value))
+      : 0;
+    this.settings = { ...this.settings, ambientVolume: normalized };
+    const percentage = `${Math.round(normalized * 100)}%`;
+    output.textContent = percentage;
+    input.setAttribute('aria-valuetext', percentage);
+    this.audio.setAmbientVolume(normalized);
+    this.saveSettings();
   }
 
   private stopAmbientPlayback(): void {

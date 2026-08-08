@@ -230,7 +230,7 @@ describe('バックアップの追加と置換', () => {
         theme: 'light',
         soundPreset: 'sparkle',
         ambientEnabled: true,
-        ambientSound: 'waves',
+        ambientSound: 'brown-noise',
         ambientVolume: 0.7,
       },
       [entry('new')],
@@ -242,7 +242,7 @@ describe('バックアップの追加と置換', () => {
       theme: 'light',
       soundPreset: 'sparkle',
       ambientEnabled: true,
-      ambientSound: 'waves',
+      ambientSound: 'brown-noise',
       ambientVolume: 0.7,
     });
     expect(JSON.parse(storage.getItem(STORAGE_KEYS.history) ?? '[]')).toHaveLength(

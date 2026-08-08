@@ -1,7 +1,9 @@
-import type {
-  ActiveSession,
-  Settings,
-  TimerMode,
+import {
+  AMBIENT_SOUND_VALUES,
+  type ActiveSession,
+  type AmbientSound,
+  type Settings,
+  type TimerMode,
 } from '../types';
 import {
   getCurrentPhase,
@@ -14,6 +16,15 @@ import {
   getProgressPercent,
   getRemainingMs,
 } from '../core/timer';
+
+const AMBIENT_SOUND_LABELS = {
+  rain: '雨音',
+  waves: '波音',
+  stream: 'せせらぎ',
+  wind: '風音',
+  'pink-noise': 'ピンクノイズ',
+  'brown-noise': 'ブラウンノイズ',
+} as const satisfies Record<AmbientSound, string>;
 
 function brandMarkup(interactive = true): string {
   if (!interactive) {
@@ -193,6 +204,7 @@ export function focusView(
   soundEnabled: boolean,
   phaseSoundEnabled: boolean,
   ambientEnabled: boolean,
+  ambientVolume: number,
 ): string {
   const now = Date.now();
   const remaining = getRemainingMs(session, now);
@@ -311,10 +323,26 @@ export function focusView(
             `
             : ''
         }
-        <button class="tool-button" id="toggle-ambient" type="button" aria-pressed="${ambientEnabled}">
-          <span aria-hidden="true">${ambientEnabled ? '≈' : '×'}</span>
-          <span>環境音 ${ambientEnabled ? 'ON' : 'OFF'}</span>
-        </button>
+        <div class="focus-ambient-control" role="group" aria-labelledby="focus-ambient-label">
+          <button class="tool-button" id="toggle-ambient" type="button" aria-pressed="${ambientEnabled}">
+            <span aria-hidden="true">${ambientEnabled ? '≈' : '×'}</span>
+            <span id="focus-ambient-label">環境音 ${ambientEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+          <div class="focus-ambient-volume">
+            <label for="focus-ambient-volume">環境音量</label>
+            <input
+              id="focus-ambient-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.1"
+              value="${ambientVolume}"
+              aria-valuetext="${Math.round(ambientVolume * 100)}%"
+              ${ambientEnabled ? '' : 'disabled'}
+            />
+            <output id="focus-ambient-volume-output" for="focus-ambient-volume">${Math.round(ambientVolume * 100)}%</output>
+          </div>
+        </div>
         <button class="tool-button" id="toggle-fullscreen" type="button">
           <span aria-hidden="true">□</span>
           <span id="fullscreen-label">全画面にする</span>
@@ -559,9 +587,10 @@ export function settingsView(
             </div>
             <div class="setting-action-control">
               <select id="ambient-sound" name="ambient-sound" ${settings.ambientEnabled ? '' : 'disabled'}>
-                <option value="rain" ${settings.ambientSound === 'rain' ? 'selected' : ''}>雨音</option>
-                <option value="waves" ${settings.ambientSound === 'waves' ? 'selected' : ''}>波音</option>
-                <option value="stream" ${settings.ambientSound === 'stream' ? 'selected' : ''}>せせらぎ</option>
+                ${AMBIENT_SOUND_VALUES.map(
+                  (sound) =>
+                    `<option value="${sound}" ${settings.ambientSound === sound ? 'selected' : ''}>${AMBIENT_SOUND_LABELS[sound]}</option>`,
+                ).join('')}
               </select>
               <button
                 class="secondary-button audio-preview-button"
@@ -586,6 +615,7 @@ export function settingsView(
                 max="1"
                 step="0.1"
                 value="${settings.ambientVolume}"
+                aria-valuetext="${Math.round(settings.ambientVolume * 100)}%"
                 ${settings.ambientEnabled ? '' : 'disabled'}
               />
               <output id="ambient-volume-output" for="ambient-volume">${Math.round(settings.ambientVolume * 100)}%</output>

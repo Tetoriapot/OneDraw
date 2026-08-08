@@ -1,15 +1,16 @@
-import type {
-  ActiveSession,
-  HistoryEntry,
-  LegacyActiveSessionV1,
-  LegacyHistoryEntryV1,
-  LegacySettingsV1,
-  AmbientSound,
-  SessionPhase,
-  Settings,
-  SoundPreset,
-  Theme,
-  TimerMode,
+import {
+  AMBIENT_SOUND_VALUES,
+  type AmbientSound,
+  type ActiveSession,
+  type HistoryEntry,
+  type LegacyActiveSessionV1,
+  type LegacyHistoryEntryV1,
+  type LegacySettingsV1,
+  type SessionPhase,
+  type Settings,
+  type SoundPreset,
+  type Theme,
+  type TimerMode,
 } from '../types';
 
 export const LEGACY_STORAGE_KEYS = {
@@ -113,7 +114,10 @@ function isSoundPreset(value: unknown): value is SoundPreset {
 }
 
 function isAmbientSound(value: unknown): value is AmbientSound {
-  return value === 'rain' || value === 'waves' || value === 'stream';
+  return (
+    typeof value === 'string' &&
+    AMBIENT_SOUND_VALUES.includes(value as AmbientSound)
+  );
 }
 
 function isSessionMode(value: unknown): value is ActiveSession['mode'] {
