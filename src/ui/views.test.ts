@@ -1,7 +1,36 @@
 import { describe, expect, it } from 'vitest';
+import { createPhasedSession } from '../core/phase-engine';
 import { createSession } from '../core/session';
 import { DEFAULT_SETTINGS } from '../core/storage';
-import { focusView, settingsView } from './views';
+import {
+  focusView,
+  historyView,
+  settingsView,
+  startView,
+} from './views';
+
+describe('クイック開始', () => {
+  it('5／10／15分と従来の30／60／90分を同時に表示する', () => {
+    const html = startView(10, 0, 'simple');
+
+    [5, 10, 15, 30, 60, 90].forEach((minutes) => {
+      expect(html).toContain(`data-duration="${minutes}"`);
+    });
+    expect(html).toContain('id="restore-last-setup"');
+    expect(html).toContain('短時間反復');
+  });
+
+  it('前回設定とお気に入りの有無を操作可否へ反映する', () => {
+    const html = startView(60, 0, 'phased', {
+      hasLastSetup: true,
+      favoritePhaseCount: 2,
+    });
+
+    expect(html).not.toMatch(/id="restore-last-setup"[^>]*disabled/);
+    expect(html).not.toMatch(/id="phase-favorite-select"[^>]*disabled/);
+    expect(html).toContain('id="save-phase-favorite"');
+  });
+});
 
 describe('音声設定画面', () => {
   it('3種類の効果音と6種類の環境音を選べる', () => {
@@ -60,5 +89,58 @@ describe('集中画面の環境音操作', () => {
     const session = createSession('クロッキー', 30, 1_000, 'focus-muted');
     const html = focusView(session, true, true, false, 0.3);
     expect(html).toMatch(/id="focus-ambient-volume"[\s\S]*?disabled/);
+  });
+});
+
+describe('通知と表示負荷の設定', () => {
+  it('3種類の通知手段と独立した2種類の表示モードを選べる', () => {
+    const html = settingsView(
+      {
+        ...DEFAULT_SETTINGS,
+        vibrationEnabled: true,
+        highVisibilityEnabled: true,
+      },
+      { canInstall: false, updateAvailable: false },
+    );
+
+    expect(html).toMatch(/id="vibration-enabled"[\s\S]*?checked/);
+    expect(html).toContain('id="tab-timer-enabled"');
+    expect(html).toContain('id="visual-notification-enabled"');
+    expect(html).toMatch(/id="high-visibility-enabled"[\s\S]*?checked/);
+    expect(html).toContain('id="low-pressure-enabled"');
+    expect(html).toContain('点滅を使わず');
+  });
+
+  it('プレッシャー軽減時は秒・進捗・完成率を描画しない', () => {
+    const session = createSession(
+      '短時間練習',
+      10,
+      Date.now(),
+      'calm-focus',
+    );
+    const focusHtml = focusView(session, true, true, false, 0.3, true);
+    const historyHtml = historyView(0, 'history', true);
+    const phasedHtml = focusView(
+      createPhasedSession(
+        '工程練習',
+        [
+          { id: 'phase-a', name: 'ラフ', durationMinutes: 5 },
+          { id: 'phase-b', name: '線画', durationMinutes: 5 },
+        ],
+        Date.now(),
+        'calm-phased-focus',
+      ),
+      true,
+      true,
+      false,
+      0.3,
+      true,
+    );
+
+    expect(focusHtml).toMatch(/id="timer-display"[^>]*>残り約10分<\/p>/);
+    expect(focusHtml).not.toContain('id="timer-progress"');
+    expect(phasedHtml).not.toContain('id="phase-progress"');
+    expect(phasedHtml).not.toContain('id="phase-position"');
+    expect(historyHtml).not.toContain('id="stats-rate"');
   });
 });

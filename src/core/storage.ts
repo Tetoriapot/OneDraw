@@ -12,6 +12,10 @@ import {
   type Theme,
   type TimerMode,
 } from '../types';
+import {
+  createDefaultQuickStartState,
+  normalizeQuickStartState,
+} from './quick-start';
 
 export const LEGACY_STORAGE_KEYS = {
   settings: 'onedraw.settings.v1',
@@ -43,7 +47,20 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultDurationMinutes: 60,
   defaultTimerMode: 'simple',
   tryFullscreenOnStart: false,
+  vibrationEnabled: false,
+  tabTimerEnabled: false,
+  visualNotificationEnabled: false,
+  highVisibilityEnabled: false,
+  lowPressureEnabled: false,
+  quickStart: createDefaultQuickStartState(),
 };
+
+function createDefaultSettings(): Settings {
+  return {
+    ...DEFAULT_SETTINGS,
+    quickStart: createDefaultQuickStartState(),
+  };
+}
 
 type ErrorCallback = () => void;
 
@@ -183,38 +200,114 @@ export function isValidSettings(value: unknown): value is Settings {
     isAmbientSound(record.ambientSound) &&
     isFiniteNumber(record.ambientVolume) &&
     record.ambientVolume >= 0 &&
-    record.ambientVolume <= 1
+    record.ambientVolume <= 1 &&
+    typeof record.vibrationEnabled === 'boolean' &&
+    typeof record.tabTimerEnabled === 'boolean' &&
+    typeof record.visualNotificationEnabled === 'boolean' &&
+    typeof record.highVisibilityEnabled === 'boolean' &&
+    typeof record.lowPressureEnabled === 'boolean' &&
+    normalizeQuickStartState(record.quickStart) !== null
   );
 }
 
-export function normalizeSettings(value: unknown): Settings | null {
-  if (isValidSettings(value)) return value;
-  if (
-    isValidSettingsV2Base(value) &&
-    isRecord(value) &&
-    !('soundPreset' in value) &&
-    !('ambientEnabled' in value) &&
-    !('ambientSound' in value) &&
-    !('ambientVolume' in value)
-  ) {
+type AudioSettings = Pick<
+  Settings,
+  'soundPreset' | 'ambientEnabled' | 'ambientSound' | 'ambientVolume'
+>;
+
+const AUDIO_SETTING_KEYS = [
+  'soundPreset',
+  'ambientEnabled',
+  'ambientSound',
+  'ambientVolume',
+] as const;
+
+function normalizeAudioSettings(
+  record: Record<string, unknown>,
+): AudioSettings | null {
+  if (AUDIO_SETTING_KEYS.every((key) => !(key in record))) {
     return {
-      ...value,
       soundPreset: DEFAULT_SETTINGS.soundPreset,
       ambientEnabled: DEFAULT_SETTINGS.ambientEnabled,
       ambientSound: DEFAULT_SETTINGS.ambientSound,
       ambientVolume: DEFAULT_SETTINGS.ambientVolume,
     };
   }
-  if (!isValidLegacySettings(value)) return null;
+  if (
+    !isSoundPreset(record.soundPreset) ||
+    typeof record.ambientEnabled !== 'boolean' ||
+    !isAmbientSound(record.ambientSound) ||
+    !isFiniteNumber(record.ambientVolume) ||
+    record.ambientVolume < 0 ||
+    record.ambientVolume > 1
+  ) {
+    return null;
+  }
   return {
-    ...value,
+    soundPreset: record.soundPreset,
+    ambientEnabled: record.ambientEnabled,
+    ambientSound: record.ambientSound,
+    ambientVolume: record.ambientVolume,
+  };
+}
+
+function normalizeExtendedSettings(
+  base: SettingsV2Base,
+  record: Record<string, unknown>,
+  audio: AudioSettings,
+): Settings {
+  return {
+    ...base,
+    ...audio,
+    vibrationEnabled:
+      typeof record.vibrationEnabled === 'boolean'
+        ? record.vibrationEnabled
+        : false,
+    tabTimerEnabled:
+      typeof record.tabTimerEnabled === 'boolean'
+        ? record.tabTimerEnabled
+        : false,
+    visualNotificationEnabled:
+      typeof record.visualNotificationEnabled === 'boolean'
+        ? record.visualNotificationEnabled
+        : false,
+    highVisibilityEnabled:
+      typeof record.highVisibilityEnabled === 'boolean'
+        ? record.highVisibilityEnabled
+        : false,
+    lowPressureEnabled:
+      typeof record.lowPressureEnabled === 'boolean'
+        ? record.lowPressureEnabled
+        : false,
+    quickStart:
+      normalizeQuickStartState(record.quickStart) ??
+      createDefaultQuickStartState(),
+  };
+}
+
+export function normalizeSettings(value: unknown): Settings | null {
+  if (isValidSettingsV2Base(value) && isRecord(value)) {
+    const audio = normalizeAudioSettings(value);
+    return audio ? normalizeExtendedSettings(value, value, audio) : null;
+  }
+  if (!isValidLegacySettings(value)) return null;
+  const base: SettingsV2Base = {
     version: 2,
+    theme: value.theme,
+    soundEnabled: value.soundEnabled,
     phaseSoundEnabled: true,
+    soundVolume: value.soundVolume,
+    defaultDurationMinutes: value.defaultDurationMinutes,
     defaultTimerMode: 'simple',
-    soundPreset: DEFAULT_SETTINGS.soundPreset,
-    ambientEnabled: DEFAULT_SETTINGS.ambientEnabled,
-    ambientSound: DEFAULT_SETTINGS.ambientSound,
-    ambientVolume: DEFAULT_SETTINGS.ambientVolume,
+    tryFullscreenOnStart: value.tryFullscreenOnStart,
+  };
+  return {
+    ...normalizeExtendedSettings(base, { ...value }, {
+      soundPreset: DEFAULT_SETTINGS.soundPreset,
+      ambientEnabled: DEFAULT_SETTINGS.ambientEnabled,
+      ambientSound: DEFAULT_SETTINGS.ambientSound,
+      ambientVolume: DEFAULT_SETTINGS.ambientVolume,
+    }),
   };
 }
 
@@ -530,7 +623,7 @@ export function migrateStorage(storage: Storage | null): MigrationResult {
   const settings =
     currentSettings ??
     normalizeSettings(parseStoredValue(storage, LEGACY_STORAGE_KEYS.settings)) ??
-    { ...DEFAULT_SETTINGS };
+    createDefaultSettings();
   const history =
     currentHistory ??
     normalizeHistory(parseStoredValue(storage, LEGACY_STORAGE_KEYS.history));
@@ -577,7 +670,7 @@ export function readSettings(storage: Storage | null): Settings {
   return (
     normalizeSettings(
       parseStoredValue(storage, LEGACY_STORAGE_KEYS.settings),
-    ) ?? { ...DEFAULT_SETTINGS }
+    ) ?? createDefaultSettings()
   );
 }
 

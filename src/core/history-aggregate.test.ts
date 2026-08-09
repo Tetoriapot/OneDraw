@@ -4,6 +4,7 @@ import {
   aggregateByDay,
   buildMonthCalendar,
   calculateStats,
+  formatCalmFocusedDuration,
   formatFocusedDuration,
   getEntriesForDate,
   toLocalDateKey,
@@ -141,6 +142,14 @@ describe('期間統計', () => {
     expect(formatFocusedDuration(135 * 60_000)).toBe('2時間15分');
     expect(formatFocusedDuration(2 * 60 * 60_000)).toBe('2時間');
     expect(formatFocusedDuration(Number.NaN)).toBe('0分');
+  });
+
+  it('プレッシャー軽減では1分未満を秒で表示しない', () => {
+    expect(formatCalmFocusedDuration(0)).toBe('0分');
+    expect(formatCalmFocusedDuration(30_000)).toBe('1分未満');
+    expect(formatCalmFocusedDuration(60_000)).toBe('1分');
+    expect(formatCalmFocusedDuration(90 * 60_000)).toBe('1時間30分');
+    expect(formatCalmFocusedDuration(Number.NaN)).toBe('0分');
   });
 });
 

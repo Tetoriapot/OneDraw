@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActiveSession } from '../types';
 import {
+  formatCalmRemainingTime,
   formatRemainingTime,
   getProgressPercent,
   getRemainingMs,
@@ -76,5 +77,24 @@ describe('タイマー計算', () => {
   it('100分以上を含む残り時間をMM:SS形式にする', () => {
     expect(formatRemainingTime(125 * 60_000 + 9_000)).toBe('125:09');
     expect(formatRemainingTime(-1)).toBe('00:00');
+  });
+
+  it('プレッシャー軽減表示では終了済みと非有限値を安全に扱う', () => {
+    expect(formatCalmRemainingTime(0)).toBe('終了');
+    expect(formatCalmRemainingTime(-1)).toBe('終了');
+    expect(formatCalmRemainingTime(Number.NaN)).toBe('終了');
+    expect(formatCalmRemainingTime(Number.POSITIVE_INFINITY)).toBe('終了');
+    expect(formatCalmRemainingTime(Number.NEGATIVE_INFINITY)).toBe('終了');
+  });
+
+  it('プレッシャー軽減表示では1分未満を秒数なしで表す', () => {
+    expect(formatCalmRemainingTime(1)).toBe('残り1分未満');
+    expect(formatCalmRemainingTime(59_999)).toBe('残り1分未満');
+  });
+
+  it('プレッシャー軽減表示では1分以上を分単位で切り上げる', () => {
+    expect(formatCalmRemainingTime(60_000)).toBe('残り約1分');
+    expect(formatCalmRemainingTime(60_001)).toBe('残り約2分');
+    expect(formatCalmRemainingTime(125 * 60_000 + 1)).toBe('残り約126分');
   });
 });

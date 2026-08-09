@@ -4,6 +4,7 @@ import type {
   AppView,
   HistoryEntry,
   PhaseDraft,
+  TimerRecipe,
   ResultKind,
   Settings,
   SoundPreset,
@@ -24,10 +25,25 @@ import {
   aggregateByDay,
   buildMonthCalendar,
   calculateStats,
+  formatCalmFocusedDuration,
   formatFocusedDuration,
   getEntriesForDate,
   toLocalDateKey,
 } from './core/history-aggregate';
+import {
+  addFavoritePhaseRecipe,
+  createPhasedTimerRecipe,
+  createRepeatedPhaseDrafts,
+  createTimerRecipe,
+  phaseDraftsFromRecipe,
+  removeFavoritePhaseRecipe,
+} from './core/quick-start';
+import {
+  formatTabTimerTitle,
+  getSessionSignalMessage,
+  tryVibrate,
+  type SessionSignal,
+} from './core/notifications';
 import {
   addFiveMinutesToCurrentPhase,
   advancePhaseWithCarry,
@@ -68,6 +84,7 @@ import {
 } from './core/storage';
 import {
   formatEndTime,
+  formatCalmRemainingTime,
   formatRemainingTime,
   getProgressPercent,
   getRemainingMs,
@@ -128,9 +145,12 @@ export class OneDrawApp {
   private selectedDateKey = toLocalDateKey(new Date());
   private timerId: number | null = null;
   private toastTimerId: number | null = null;
+  private visualNotificationTimerId: number | null = null;
   private isStarting = false;
   private phaseOperationLocked = false;
-  private phaseTransitionPending = false;
+  private pendingSessionSignal: SessionSignal | null = null;
+  private sessionSignalTitle: string | null = null;
+  private sessionSignalTitleUntil = 0;
   private ambientPreviewing = false;
   private storageWarningShown = false;
   private migrationFailed = false;
@@ -209,11 +229,17 @@ export class OneDrawApp {
   private renderStart(): void {
     this.stopAmbientPlayback();
     this.clearTimer();
+    this.resetSessionSignalPresentation();
     this.view = 'start';
     this.root.innerHTML = startView(
       this.selectedDuration,
       this.history.length,
       this.selectedTimerMode,
+      {
+        hasLastSetup: this.settings.quickStart.lastUsed !== null,
+        favoritePhaseCount:
+          this.settings.quickStart.favoritePhases.length,
+      },
     );
     this.addLiveRegions();
     this.bindCommonNavigation();
@@ -237,6 +263,14 @@ export class OneDrawApp {
         'input[name="timer-mode"]',
       ),
     ];
+    const favoriteSelect =
+      this.requireElement<HTMLSelectElement>('#phase-favorite-select');
+    const loadFavorite =
+      this.requireElement<HTMLButtonElement>('#load-phase-favorite');
+    const saveFavorite =
+      this.requireElement<HTMLButtonElement>('#save-phase-favorite');
+    const deleteFavorite =
+      this.requireElement<HTMLButtonElement>('#delete-phase-favorite');
 
     topic.value = this.draftTopic;
     topicCount.textContent = `${topic.value.length} / 100`;
@@ -259,6 +293,116 @@ export class OneDrawApp {
         simpleSettings.hidden = phased;
         phaseSettings.hidden = !phased;
         if (phased) this.renderPhaseEditor();
+      });
+    });
+
+    this.populateFavoritePhaseSelect(favoriteSelect);
+    const syncFavoriteButtons = (): void => {
+      const hasSelection = favoriteSelect.value !== '';
+      loadFavorite.disabled = !hasSelection;
+      deleteFavorite.disabled = !hasSelection;
+    };
+    favoriteSelect.addEventListener('change', syncFavoriteButtons);
+    syncFavoriteButtons();
+
+    this.requireElement<HTMLButtonElement>('#restore-last-setup')
+      .addEventListener('click', () => {
+        const recipe = this.settings.quickStart.lastUsed;
+        if (!recipe) return;
+        this.applyTimerRecipe(recipe, '前回の設定を呼び出しました。');
+      });
+
+    this.root
+      .querySelectorAll<HTMLButtonElement>('[data-repeat-minutes]')
+      .forEach((button) => {
+        button.addEventListener('click', () => {
+          const minutes = Number(button.dataset.repeatMinutes);
+          const count = Number(button.dataset.repeatCount);
+          const drafts = createRepeatedPhaseDrafts(minutes, count);
+          if (!drafts) return;
+          this.selectedTimerMode = 'phased';
+          this.phaseDrafts = drafts;
+          this.renderStart();
+          this.showToast(`${minutes}分 × ${count}回を設定しました。`);
+          this.focusAfterStartRender('#phase-settings-title');
+        });
+      });
+
+    loadFavorite.addEventListener('click', () => {
+      const favorite = this.settings.quickStart.favoritePhases.find(
+        (candidate) => candidate.id === favoriteSelect.value,
+      );
+      if (!favorite) return;
+      this.applyTimerRecipe(
+        { mode: 'phased', phases: favorite.phases },
+        'お気に入り工程を呼び出しました。',
+      );
+    });
+
+    saveFavorite.addEventListener('click', () => {
+      const recipe = createPhasedTimerRecipe(this.phaseDrafts);
+      if (!recipe) {
+        this.applyPhaseValidationToDom();
+        this.requireElement<HTMLElement>('#phase-error-summary').focus();
+        return;
+      }
+      const current = this.settings.quickStart;
+      const next = addFavoritePhaseRecipe(current, recipe);
+      if (next === current) {
+        const atLimit = current.favoritePhases.length >= 5;
+        this.showToast(
+          atLimit
+            ? 'お気に入り工程は5件まで保存できます。'
+            : '同じ工程配分はすでに保存されています。',
+          atLimit ? 'error' : 'normal',
+        );
+        return;
+      }
+      this.settings = { ...this.settings, quickStart: next };
+      const saved = this.saveSettings();
+      this.renderStart();
+      if (saved) {
+        this.showToast('現在の工程配分をお気に入りへ保存しました。');
+      }
+      this.focusAfterStartRender('#phase-favorite-select');
+    });
+
+    deleteFavorite.addEventListener('click', () => {
+      const id = favoriteSelect.value;
+      if (!id) return;
+      this.dialog.open({
+        title: 'お気に入り工程を削除しますか？',
+        body: '保存した工程配分だけを削除します。履歴には影響しません。',
+        allowEscape: true,
+        actions: [
+          {
+            label: 'キャンセル',
+            style: 'secondary',
+            onSelect: () => this.dialog.close(),
+          },
+          {
+            label: '削除する',
+            style: 'danger',
+            onSelect: () => {
+              const next = removeFavoritePhaseRecipe(
+                this.settings.quickStart,
+                id,
+              );
+              if (next === this.settings.quickStart) {
+                this.dialog.close();
+                return;
+              }
+              this.settings = { ...this.settings, quickStart: next };
+              const saved = this.saveSettings();
+              this.dialog.close();
+              this.renderStart();
+              if (saved) {
+                this.showToast('お気に入り工程を削除しました。');
+              }
+              this.focusAfterStartRender('#phase-favorite-select');
+            },
+          },
+        ],
       });
     });
 
@@ -352,6 +496,22 @@ export class OneDrawApp {
         session = createSession(trimmedTopic, duration);
       }
 
+      const recipe = createTimerRecipe(
+        session.timerMode,
+        session.initialPlannedMs / 60_000,
+        this.phaseDrafts,
+      );
+      if (recipe) {
+        this.settings = {
+          ...this.settings,
+          quickStart: {
+            ...this.settings.quickStart,
+            lastUsed: recipe,
+          },
+        };
+        this.saveSettings();
+      }
+
       this.isStarting = true;
       void this.audio.unlock();
       this.activeSession = session;
@@ -373,6 +533,51 @@ export class OneDrawApp {
       this.historyVisibleCount = INITIAL_HISTORY_PAGE_SIZE;
       this.renderHistory();
     });
+  }
+
+  private populateFavoritePhaseSelect(
+    select: HTMLSelectElement,
+  ): void {
+    this.settings.quickStart.favoritePhases.forEach((favorite, index) => {
+      const option = document.createElement('option');
+      option.value = favorite.id;
+      const totalMinutes = favorite.phases.reduce(
+        (total, phase) => total + phase.durationMinutes,
+        0,
+      );
+      const names = favorite.phases
+        .slice(0, 2)
+        .map((phase) => phase.name)
+        .join(' → ');
+      option.textContent = `${index + 1}. ${names}${
+        favorite.phases.length > 2 ? ' ほか' : ''
+      }（${totalMinutes}分）`;
+      select.append(option);
+    });
+  }
+
+  private applyTimerRecipe(recipe: TimerRecipe, message: string): void {
+    if (recipe.mode === 'simple') {
+      this.selectedTimerMode = 'simple';
+      this.selectedDuration = recipe.durationMinutes;
+    } else {
+      const drafts = phaseDraftsFromRecipe(recipe);
+      if (!drafts) {
+        this.showToast('この設定は呼び出せませんでした。', 'error');
+        return;
+      }
+      this.selectedTimerMode = 'phased';
+      this.phaseDrafts = drafts;
+    }
+    this.renderStart();
+    this.showToast(message);
+    this.focusAfterStartRender('#start-button');
+  }
+
+  private focusAfterStartRender(selector: string): void {
+    window.setTimeout(() => {
+      this.root.querySelector<HTMLElement>(selector)?.focus();
+    }, 0);
   }
 
   private renderPhaseEditor(): void {
@@ -793,13 +998,13 @@ export class OneDrawApp {
     ) {
       const resolution = resolvePhasedSession(this.activeSession);
       this.activeSession = resolution.session;
-      if (resolution.transitionedPhaseCount > 0) {
-        this.phaseTransitionPending = true;
-        this.saveActiveSession();
-      }
       if (resolution.didFinish || hasExpired(this.activeSession)) {
         this.handleExpiry(true);
         return;
+      }
+      if (resolution.transitionedPhaseCount > 0) {
+        this.queuePhaseSignal(resolution.transitionedPhaseCount);
+        this.saveActiveSession();
       }
     } else if (hasExpired(this.activeSession)) {
       this.handleExpiry();
@@ -814,6 +1019,7 @@ export class OneDrawApp {
       this.settings.phaseSoundEnabled,
       this.settings.ambientEnabled,
       this.settings.ambientVolume,
+      this.settings.lowPressureEnabled,
     );
     this.addLiveRegions();
     this.bindCommonNavigation();
@@ -891,23 +1097,13 @@ export class OneDrawApp {
       ?.addEventListener('click', () => this.confirmAdvancePhase());
 
     this.updateFullscreenLabel();
-    this.updateTimerDisplay();
     this.timerId = window.setInterval(() => this.updateTimerDisplay(), 500);
+    this.updateTimerDisplay();
 
-    if (this.phaseTransitionPending) {
-      this.phaseTransitionPending = false;
-      const phase = getCurrentPhase(this.activeSession);
-      const announcer =
-        this.root.querySelector<HTMLElement>('#phase-announcer');
-      if (announcer && phase) {
-        announcer.textContent = `現在の工程は${phase.name}です。`;
-      }
-      if (this.settings.phaseSoundEnabled) {
-        void this.audio.playPhase(
-          this.settings.soundVolume,
-          this.settings.soundPreset,
-        );
-      }
+    if (this.pendingSessionSignal) {
+      const signal = this.pendingSessionSignal;
+      this.pendingSessionSignal = null;
+      this.presentSessionSignal(signal);
     }
 
     this.syncAmbientPlayback();
@@ -953,13 +1149,13 @@ export class OneDrawApp {
       Date.now(),
     );
     this.activeSession = result.session;
-    if (result.transitionedPhaseCount > 0) {
-      this.phaseTransitionPending = true;
-    }
     if (result.didFinish) {
       this.phaseOperationLocked = false;
       this.handleExpiry(true);
       return;
+    }
+    if (result.transitionedPhaseCount > 0) {
+      this.queuePhaseSignal(result.transitionedPhaseCount);
     }
     if (result.added) {
       this.saveActiveSession();
@@ -1045,7 +1241,9 @@ export class OneDrawApp {
               getCurrentPhase(this.activeSession)?.id !==
                 expectedPhaseId;
             if (result.advanced || phaseChanged) {
-              this.phaseTransitionPending = true;
+              this.queuePhaseSignal(
+                Math.max(1, result.transitionedPhaseCount),
+              );
               this.saveActiveSession();
               this.renderFocus();
             }
@@ -1096,6 +1294,7 @@ export class OneDrawApp {
               now,
               true,
             );
+            this.resetSessionSignalPresentation();
             this.saveActiveSession();
             void this.releaseWakeLock();
             this.renderFocus();
@@ -1106,7 +1305,7 @@ export class OneDrawApp {
     });
   }
 
-  private openResultDialog(): void {
+  private openResultDialog(completionNotification = false): void {
     if (
       !this.activeSession ||
       this.activeSession.mode !== 'awaiting-result'
@@ -1145,7 +1344,10 @@ export class OneDrawApp {
     });
 
     this.dialog.open({
-      title: 'お疲れさまでした！',
+      title:
+        completionNotification && this.settings.visualNotificationEnabled
+          ? '時間になりました'
+          : 'お疲れさまでした！',
       body: '今回はどうでしたか？ 途中まででも、取り組んだ時間として残せます。',
       badge: '✓',
       content,
@@ -1218,6 +1420,7 @@ export class OneDrawApp {
 
   private extend(minutes: 5 | 10 | 15): void {
     if (!this.activeSession) return;
+    this.clearSessionSignalTitle();
     const now = Date.now();
     let extended = extendSession(this.activeSession, minutes, now);
     if (extended.timerMode === 'phased') {
@@ -1248,18 +1451,128 @@ export class OneDrawApp {
     this.activeSession = awaitResult(this.activeSession, now);
     this.audio.stopAmbient();
     if (!this.activeSession.completionSignalPlayed) {
+      this.pendingSessionSignal = { kind: 'completion' };
+      this.activeSession = markCompletionSignalHandled(this.activeSession);
+    }
+    this.saveActiveSession();
+    void this.releaseWakeLock();
+    this.renderFocus();
+    this.openResultDialog(true);
+  }
+
+  private queuePhaseSignal(transitionedPhaseCount: number): void {
+    if (!this.activeSession) return;
+    const phase = getCurrentPhase(this.activeSession);
+    if (!phase) return;
+    this.pendingSessionSignal = {
+      kind: 'phase',
+      phaseName: phase.name,
+      transitionedPhaseCount,
+    };
+  }
+
+  private presentSessionSignal(signal: SessionSignal): void {
+    const message = getSessionSignalMessage(signal);
+    if (signal.kind === 'completion') {
       if (this.settings.soundEnabled) {
         void this.audio.play(
           this.settings.soundVolume,
           this.settings.soundPreset,
         );
       }
-      this.activeSession = markCompletionSignalHandled(this.activeSession);
+      tryVibrate(
+        this.settings.vibrationEnabled,
+        [220, 100, 220],
+      );
+    } else {
+      if (this.settings.phaseSoundEnabled) {
+        void this.audio.playPhase(
+          this.settings.soundVolume,
+          this.settings.soundPreset,
+        );
+      }
+      tryVibrate(this.settings.vibrationEnabled, 140);
+      const announcer =
+        this.root.querySelector<HTMLElement>('#phase-announcer');
+      if (announcer) announcer.textContent = message;
     }
-    this.saveActiveSession();
-    void this.releaseWakeLock();
-    this.renderFocus();
-    this.openResultDialog();
+
+    if (this.settings.tabTimerEnabled) {
+      this.sessionSignalTitle =
+        signal.kind === 'completion'
+          ? '時間です — OneDraw'
+          : `${message} — OneDraw`;
+      this.sessionSignalTitleUntil =
+        signal.kind === 'completion'
+          ? Number.POSITIVE_INFINITY
+          : Date.now() + 5_000;
+      this.updateDocumentTitle();
+    }
+
+    if (
+      this.settings.visualNotificationEnabled &&
+      signal.kind === 'phase'
+    ) {
+      const visual =
+        this.root.querySelector<HTMLElement>('#visual-notification');
+      if (visual) {
+        if (this.visualNotificationTimerId !== null) {
+          window.clearTimeout(this.visualNotificationTimerId);
+        }
+        visual.textContent = message;
+        visual.hidden = false;
+        this.visualNotificationTimerId = window.setTimeout(() => {
+          visual.hidden = true;
+          this.visualNotificationTimerId = null;
+        }, 4_000);
+      }
+    }
+  }
+
+  private clearSessionSignalTitle(): void {
+    this.sessionSignalTitle = null;
+    this.sessionSignalTitleUntil = 0;
+  }
+
+  private resetSessionSignalPresentation(): void {
+    this.pendingSessionSignal = null;
+    this.clearSessionSignalTitle();
+    if (this.visualNotificationTimerId !== null) {
+      window.clearTimeout(this.visualNotificationTimerId);
+      this.visualNotificationTimerId = null;
+    }
+    document.title = 'OneDraw';
+  }
+
+  private updateDocumentTitle(remainingMs?: number): void {
+    if (
+      this.settings.tabTimerEnabled &&
+      this.sessionSignalTitle &&
+      Date.now() < this.sessionSignalTitleUntil
+    ) {
+      document.title = this.sessionSignalTitle;
+      return;
+    }
+    if (
+      !this.settings.tabTimerEnabled ||
+      this.view !== 'focus' ||
+      !this.activeSession
+    ) {
+      document.title = 'OneDraw';
+      return;
+    }
+    if (this.activeSession.mode === 'awaiting-result') {
+      document.title = 'OneDraw';
+      return;
+    }
+    if (this.activeSession.mode === 'paused') {
+      document.title = '一時停止 — OneDraw';
+      return;
+    }
+    document.title = formatTabTimerTitle(
+      remainingMs ?? getRemainingMs(this.activeSession),
+      this.settings.lowPressureEnabled,
+    );
   }
 
   private updateTimerDisplay(): void {
@@ -1277,7 +1590,7 @@ export class OneDrawApp {
         return;
       }
       if (resolution.transitionedPhaseCount > 0) {
-        this.phaseTransitionPending = true;
+        this.queuePhaseSignal(resolution.transitionedPhaseCount);
         this.saveActiveSession();
         this.renderFocus();
         return;
@@ -1296,8 +1609,13 @@ export class OneDrawApp {
     const endAt = this.root.querySelector<HTMLElement>('#end-at');
 
     if (timer) {
-      timer.textContent = formatRemainingTime(remaining);
-      timer.classList.toggle('ending-soon', remaining <= 5 * 60_000);
+      timer.textContent = this.settings.lowPressureEnabled
+        ? formatCalmRemainingTime(remaining)
+        : formatRemainingTime(remaining);
+      timer.classList.toggle(
+        'ending-soon',
+        !this.settings.lowPressureEnabled && remaining <= 5 * 60_000,
+      );
     }
     if (progressBar) {
       progressBar.setAttribute('aria-valuenow', String(Math.round(progress)));
@@ -1322,7 +1640,9 @@ export class OneDrawApp {
         this.root.querySelector<HTMLElement>('#phase-progress');
       const phaseFill = phaseBar?.querySelector<HTMLElement>('span');
       if (phaseTimer) {
-        phaseTimer.textContent = formatRemainingTime(phaseRemaining);
+        phaseTimer.textContent = this.settings.lowPressureEnabled
+          ? formatCalmRemainingTime(phaseRemaining)
+          : formatRemainingTime(phaseRemaining);
       }
       if (phaseBar) {
         phaseBar.setAttribute(
@@ -1332,13 +1652,19 @@ export class OneDrawApp {
       }
       if (phaseFill) phaseFill.style.width = `${phaseProgress}%`;
     }
+    this.updateDocumentTitle(remaining);
   }
 
   private renderHistory(): void {
     this.stopAmbientPlayback();
     this.clearTimer();
+    this.resetSessionSignalPresentation();
     this.view = 'history';
-    this.root.innerHTML = historyView(this.history.length, this.historyTab);
+    this.root.innerHTML = historyView(
+      this.history.length,
+      this.historyTab,
+      this.settings.lowPressureEnabled,
+    );
     this.addLiveRegions();
     this.bindCommonNavigation();
     this.bindPanelClose();
@@ -1785,6 +2111,7 @@ export class OneDrawApp {
   private renderSettings(): void {
     this.stopAmbientPlayback();
     this.clearTimer();
+    this.resetSessionSignalPresentation();
     this.view = 'settings';
     this.root.innerHTML = settingsView(this.settings, {
       canInstall: this.pwaState.installAvailable,
@@ -1823,6 +2150,18 @@ export class OneDrawApp {
       this.requireElement<HTMLInputElement>('#default-duration');
     const fullscreenStart =
       this.requireElement<HTMLInputElement>('#fullscreen-start');
+    const vibrationEnabled =
+      this.requireElement<HTMLInputElement>('#vibration-enabled');
+    const tabTimerEnabled =
+      this.requireElement<HTMLInputElement>('#tab-timer-enabled');
+    const visualNotificationEnabled =
+      this.requireElement<HTMLInputElement>(
+        '#visual-notification-enabled',
+      );
+    const highVisibilityEnabled =
+      this.requireElement<HTMLInputElement>('#high-visibility-enabled');
+    const lowPressureEnabled =
+      this.requireElement<HTMLInputElement>('#low-pressure-enabled');
 
     theme.addEventListener('change', () => {
       this.settings = { ...this.settings, theme: theme.value as Theme };
@@ -1835,6 +2174,44 @@ export class OneDrawApp {
         defaultTimerMode: defaultTimerMode.value as TimerMode,
       };
       this.selectedTimerMode = this.settings.defaultTimerMode;
+      this.saveSettings();
+    });
+    vibrationEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        vibrationEnabled: vibrationEnabled.checked,
+      };
+      this.saveSettings();
+    });
+    tabTimerEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        tabTimerEnabled: tabTimerEnabled.checked,
+      };
+      this.updateDocumentTitle();
+      this.saveSettings();
+    });
+    visualNotificationEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        visualNotificationEnabled: visualNotificationEnabled.checked,
+      };
+      this.saveSettings();
+    });
+    highVisibilityEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        highVisibilityEnabled: highVisibilityEnabled.checked,
+      };
+      this.applyTheme();
+      this.saveSettings();
+    });
+    lowPressureEnabled.addEventListener('change', () => {
+      this.settings = {
+        ...this.settings,
+        lowPressureEnabled: lowPressureEnabled.checked,
+      };
+      this.applyTheme();
       this.saveSettings();
     });
     const syncEffectControls = (): void => {
@@ -2276,7 +2653,7 @@ export class OneDrawApp {
   private readDuration(input: HTMLInputElement): number | null {
     const raw = input.value.trim();
     if (raw === '') {
-      if ([30, 60, 90].includes(this.selectedDuration)) {
+      if ([5, 10, 15, 30, 60, 90].includes(this.selectedDuration)) {
         return this.selectedDuration;
       }
       this.showFieldError(
@@ -2457,6 +2834,16 @@ export class OneDrawApp {
           : 'light'
         : this.settings.theme;
     document.documentElement.dataset.theme = resolvedTheme;
+    if (this.settings.highVisibilityEnabled) {
+      document.documentElement.dataset.highVisibility = 'true';
+    } else {
+      delete document.documentElement.dataset.highVisibility;
+    }
+    if (this.settings.lowPressureEnabled) {
+      document.documentElement.dataset.lowPressure = 'true';
+    } else {
+      delete document.documentElement.dataset.lowPressure;
+    }
     document.documentElement.style.colorScheme = resolvedTheme;
     document
       .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
@@ -2735,6 +3122,9 @@ export class OneDrawApp {
   }
 
   private formatWorkTime(milliseconds: number): string {
+    if (this.settings.lowPressureEnabled) {
+      return formatCalmFocusedDuration(milliseconds);
+    }
     if (milliseconds < 60_000) {
       return `${Math.max(0, Math.round(milliseconds / 1000))}秒`;
     }

@@ -116,6 +116,42 @@ describe('バックアップ形式', () => {
     });
   });
 
+  it('クイック開始・通知・表示設定追加前のV2バックアップを補完する', () => {
+    const backup = createBackup(
+      { ...DEFAULT_SETTINGS, theme: 'light', soundVolume: 0.4 },
+      [entry('legacy-focus-aids')],
+      createDefaultTopicGeneratorState(),
+    );
+    const legacy = structuredClone(backup) as unknown as {
+      data: { settings: Record<string, unknown> };
+    };
+    [
+      'vibrationEnabled',
+      'tabTimerEnabled',
+      'visualNotificationEnabled',
+      'highVisibilityEnabled',
+      'lowPressureEnabled',
+      'quickStart',
+    ].forEach((key) => delete legacy.data.settings[key]);
+
+    const parsed = parseBackupText(JSON.stringify(legacy));
+    expect(parsed.ok).toBe(true);
+    expect(parsed.backup?.data.settings).toMatchObject({
+      theme: 'light',
+      soundVolume: 0.4,
+      vibrationEnabled: false,
+      tabTimerEnabled: false,
+      visualNotificationEnabled: false,
+      highVisibilityEnabled: false,
+      lowPressureEnabled: false,
+      quickStart: {
+        version: 1,
+        lastUsed: null,
+        favoritePhases: [],
+      },
+    });
+  });
+
   it('不正な効果音・環境音設定を含むバックアップを拒否する', () => {
     const backup = createBackup(
       DEFAULT_SETTINGS,

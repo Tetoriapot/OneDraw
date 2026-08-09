@@ -20,6 +20,34 @@ export interface PhaseDraft {
   durationMinutes: number;
 }
 
+export interface TimerRecipePhase {
+  name: string;
+  durationMinutes: number;
+}
+
+export interface SimpleTimerRecipe {
+  mode: 'simple';
+  durationMinutes: number;
+}
+
+export interface PhasedTimerRecipe {
+  mode: 'phased';
+  phases: TimerRecipePhase[];
+}
+
+export type TimerRecipe = SimpleTimerRecipe | PhasedTimerRecipe;
+
+export interface FavoritePhaseRecipe {
+  id: string;
+  phases: TimerRecipePhase[];
+}
+
+export interface QuickStartState {
+  version: 1;
+  lastUsed: TimerRecipe | null;
+  favoritePhases: FavoritePhaseRecipe[];
+}
+
 export interface SessionPhase {
   id: string;
   name: string;
@@ -42,6 +70,12 @@ export interface Settings {
   defaultDurationMinutes: number;
   defaultTimerMode: TimerMode;
   tryFullscreenOnStart: boolean;
+  vibrationEnabled: boolean;
+  tabTimerEnabled: boolean;
+  visualNotificationEnabled: boolean;
+  highVisibilityEnabled: boolean;
+  lowPressureEnabled: boolean;
+  quickStart: QuickStartState;
 }
 
 export interface ActiveSession {

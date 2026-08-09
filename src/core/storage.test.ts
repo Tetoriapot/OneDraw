@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  isValidSettings,
   LEGACY_STORAGE_KEYS,
   migrateStorage,
   readActiveSession,
@@ -40,8 +41,34 @@ class MemoryStorage implements Storage {
   }
 }
 
-function settingsBeforeAudioExtension(): Record<string, unknown> {
+const EXTENDED_SETTING_KEYS = [
+  'vibrationEnabled',
+  'tabTimerEnabled',
+  'visualNotificationEnabled',
+  'highVisibilityEnabled',
+  'lowPressureEnabled',
+  'quickStart',
+] as const;
+
+function extendedSettingDefaults(): Record<string, unknown> {
+  return {
+    vibrationEnabled: false,
+    tabTimerEnabled: false,
+    visualNotificationEnabled: false,
+    highVisibilityEnabled: false,
+    lowPressureEnabled: false,
+    quickStart: { version: 1, lastUsed: null, favoritePhases: [] },
+  };
+}
+
+function settingsBeforePreferenceExtension(): Record<string, unknown> {
   const settings: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  EXTENDED_SETTING_KEYS.forEach((key) => delete settings[key]);
+  return settings;
+}
+
+function settingsBeforeAudioExtension(): Record<string, unknown> {
+  const settings = settingsBeforePreferenceExtension();
   delete settings.soundPreset;
   delete settings.ambientEnabled;
   delete settings.ambientSound;
@@ -104,6 +131,23 @@ describe('LocalStorage復元', () => {
     expect(readSettings(storage)).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('既定quickStartを読出しごとに独立した状態で返す', () => {
+    const first = readSettings(null);
+    first.quickStart.favoritePhases.push({
+      id: 'mutated',
+      phases: [
+        { name: 'ラフ', durationMinutes: 10 },
+        { name: '線画', durationMinutes: 10 },
+      ],
+    });
+
+    expect(readSettings(null).quickStart).toEqual({
+      version: 1,
+      lastUsed: null,
+      favoritePhases: [],
+    });
+  });
+
   it('音声拡張前のV2設定を保ち、新しい項目だけ補完する', () => {
     const storage = new MemoryStorage();
     const previous = {
@@ -124,7 +168,111 @@ describe('LocalStorage復元', () => {
       ambientEnabled: false,
       ambientSound: 'rain',
       ambientVolume: 0.3,
+      ...extendedSettingDefaults(),
     });
+  });
+
+  it('現行V2設定の新6項目だけを既定値で補完する', () => {
+    const storage = new MemoryStorage();
+    const previous = {
+      ...settingsBeforePreferenceExtension(),
+      theme: 'light',
+      soundEnabled: false,
+      phaseSoundEnabled: false,
+      soundVolume: 0.4,
+      soundPreset: 'clear',
+      ambientEnabled: true,
+      ambientSound: 'waves',
+      ambientVolume: 0.5,
+      defaultDurationMinutes: 90,
+      defaultTimerMode: 'phased',
+      tryFullscreenOnStart: true,
+    };
+    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(previous));
+
+    expect(isValidSettings(previous)).toBe(false);
+    expect(readSettings(storage)).toEqual({
+      ...previous,
+      ...extendedSettingDefaults(),
+    });
+  });
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    '高視認性%s・プレッシャー軽減%sの組合せを保持する',
+    (highVisibilityEnabled, lowPressureEnabled) => {
+      const storage = new MemoryStorage();
+      const settings = {
+        ...DEFAULT_SETTINGS,
+        vibrationEnabled: true,
+        tabTimerEnabled: true,
+        visualNotificationEnabled: true,
+        highVisibilityEnabled,
+        lowPressureEnabled,
+        quickStart: {
+          version: 1 as const,
+          lastUsed: { mode: 'simple' as const, durationMinutes: 25 },
+          favoritePhases: [],
+        },
+      };
+      storage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+
+      expect(isValidSettings(settings)).toBe(true);
+      expect(readSettings(storage)).toEqual(settings);
+    },
+  );
+
+  it('壊れたquickStartだけを既定状態へ戻す', () => {
+    const storage = new MemoryStorage();
+    const broken = {
+      ...DEFAULT_SETTINGS,
+      theme: 'light',
+      vibrationEnabled: true,
+      lowPressureEnabled: true,
+      quickStart: {
+        version: 1,
+        lastUsed: { mode: 'simple', durationMinutes: 999 },
+        favoritePhases: [],
+      },
+    };
+    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(broken));
+
+    expect(isValidSettings(broken)).toBe(false);
+    expect(readSettings(storage)).toEqual({
+      ...broken,
+      quickStart: { version: 1, lastUsed: null, favoritePhases: [] },
+    });
+  });
+
+  it.each([
+    'vibrationEnabled',
+    'tabTimerEnabled',
+    'visualNotificationEnabled',
+    'highVisibilityEnabled',
+    'lowPressureEnabled',
+  ] as const)('不正な%sだけをfalseへ戻す', (key) => {
+    const storage = new MemoryStorage();
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      vibrationEnabled: true,
+      tabTimerEnabled: true,
+      visualNotificationEnabled: true,
+      highVisibilityEnabled: true,
+      lowPressureEnabled: true,
+      [key]: 'invalid',
+    };
+    storage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+
+    const restored = readSettings(storage);
+    expect(restored[key]).toBe(false);
+    EXTENDED_SETTING_KEYS.filter(
+      (candidate) => candidate !== key && candidate !== 'quickStart',
+    ).forEach((candidate) => expect(restored[candidate]).toBe(true));
+    expect(restored.quickStart).toEqual(DEFAULT_SETTINGS.quickStart);
   });
 
   it('不正な効果音・環境音設定を既定値へ戻す', () => {
@@ -265,6 +413,7 @@ describe('V1からV2への非破壊移行', () => {
       ambientEnabled: false,
       ambientSound: 'rain',
       ambientVolume: 0.3,
+      ...extendedSettingDefaults(),
     });
     expect(readActiveSession(storage)).toMatchObject({
       version: 2,
@@ -413,6 +562,55 @@ describe('V1からV2への非破壊移行', () => {
       ambientEnabled: false,
       ambientSound: 'rain',
       ambientVolume: 0.3,
+      ...extendedSettingDefaults(),
+    });
+    expect(storage.getItem(STORAGE_KEYS.activeSession)).toBe(
+      JSON.stringify(session),
+    );
+    expect(storage.getItem(STORAGE_KEYS.history)).toBe('[]');
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: false,
+      succeeded: true,
+      migratedActiveSession: true,
+    });
+  });
+
+  it('現行V2の新6項目を一度だけ書き戻す', () => {
+    const storage = new MemoryStorage();
+    const previousSettings = {
+      ...settingsBeforePreferenceExtension(),
+      theme: 'light',
+      soundPreset: 'clear',
+      ambientEnabled: true,
+      ambientSound: 'stream',
+      ambientVolume: 0.5,
+    };
+    const session = createSession('補完中', 30, 1_000, 'extend-settings');
+    storage.setItem(
+      STORAGE_KEYS.settings,
+      JSON.stringify(previousSettings),
+    );
+    storage.setItem(STORAGE_KEYS.history, '[]');
+    storage.setItem(STORAGE_KEYS.activeSession, JSON.stringify(session));
+    storage.setItem(STORAGE_KEYS.schemaVersion, '2');
+    storage.setItem(
+      STORAGE_KEYS.migrationState,
+      JSON.stringify({
+        schemaVersion: 2,
+        completed: true,
+        completedAt: '2026-08-02T00:00:00.000Z',
+      }),
+    );
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: true,
+      succeeded: true,
+      migratedActiveSession: true,
+    });
+    expect(JSON.parse(storage.getItem(STORAGE_KEYS.settings) ?? '{}')).toEqual({
+      ...previousSettings,
+      ...extendedSettingDefaults(),
     });
     expect(storage.getItem(STORAGE_KEYS.activeSession)).toBe(
       JSON.stringify(session),
@@ -430,6 +628,49 @@ describe('V1からV2への非破壊移行', () => {
     const base = new MemoryStorage();
     const previousSettings = settingsBeforeAudioExtension();
     const session = createSession('保持', 30, 1_000, 'keep-on-failure');
+    base.setItem(STORAGE_KEYS.settings, JSON.stringify(previousSettings));
+    base.setItem(STORAGE_KEYS.history, '[]');
+    base.setItem(STORAGE_KEYS.activeSession, JSON.stringify(session));
+    base.setItem(STORAGE_KEYS.schemaVersion, '2');
+    base.setItem(
+      STORAGE_KEYS.migrationState,
+      JSON.stringify({
+        schemaVersion: 2,
+        completed: true,
+        completedAt: '2026-08-02T00:00:00.000Z',
+      }),
+    );
+    const storage = {
+      get length() {
+        return base.length;
+      },
+      clear: () => base.clear(),
+      getItem: (key: string) => base.getItem(key),
+      key: (index: number) => base.key(index),
+      removeItem: (key: string) => base.removeItem(key),
+      setItem: (key: string, value: string) => {
+        if (key === STORAGE_KEYS.settings) throw new Error('quota');
+        base.setItem(key, value);
+      },
+    } satisfies Storage;
+
+    expect(migrateStorage(storage)).toMatchObject({
+      attempted: true,
+      succeeded: false,
+    });
+    expect(base.getItem(STORAGE_KEYS.settings)).toBe(
+      JSON.stringify(previousSettings),
+    );
+    expect(base.getItem(STORAGE_KEYS.activeSession)).toBe(
+      JSON.stringify(session),
+    );
+    expect(base.getItem(STORAGE_KEYS.history)).toBe('[]');
+  });
+
+  it('新6項目の補完書込み失敗時も既存V2データを保つ', () => {
+    const base = new MemoryStorage();
+    const previousSettings = settingsBeforePreferenceExtension();
+    const session = createSession('保持', 30, 1_000, 'keep-new-settings');
     base.setItem(STORAGE_KEYS.settings, JSON.stringify(previousSettings));
     base.setItem(STORAGE_KEYS.history, '[]');
     base.setItem(STORAGE_KEYS.activeSession, JSON.stringify(session));

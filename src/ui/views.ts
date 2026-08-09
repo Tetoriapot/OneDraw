@@ -11,6 +11,7 @@ import {
   getPhaseRemainingMs,
 } from '../core/phase-engine';
 import {
+  formatCalmRemainingTime,
   formatEndTime,
   formatRemainingTime,
   getProgressPercent,
@@ -44,12 +45,43 @@ function brandMarkup(interactive = true): string {
   `;
 }
 
+export interface StartViewOptions {
+  hasLastSetup: boolean;
+  favoritePhaseCount: number;
+}
+
+function durationPresetButtons(
+  minutesList: readonly number[],
+  selectedDuration: number,
+): string {
+  return minutesList
+    .map(
+      (minutes) => `
+        <button
+          class="preset-button"
+          type="button"
+          data-duration="${minutes}"
+          aria-pressed="${selectedDuration === minutes}"
+        >
+          <span class="preset-label">
+            <strong>${minutes}</strong><span class="preset-unit">分</span>
+          </span>
+        </button>
+      `,
+    )
+    .join('');
+}
+
 export function startView(
   selectedDuration: number,
   historyCount: number,
   timerMode: TimerMode,
+  options: StartViewOptions = {
+    hasLastSetup: false,
+    favoritePhaseCount: 0,
+  },
 ): string {
-  const customDuration = [30, 60, 90].includes(selectedDuration)
+  const customDuration = [5, 10, 15, 30, 60, 90].includes(selectedDuration)
     ? ''
     : String(selectedDuration);
   const phased = timerMode === 'phased';
@@ -68,7 +100,7 @@ export function startView(
     <main class="start-layout" id="main-content">
       <section class="hero" aria-labelledby="start-title">
         <p class="eyebrow">Your quiet drawing room</p>
-        <h1 id="start-title"><span>60分だけ、</span><br />描くことに集中する。</h1>
+        <h1 id="start-title"><span>少しだけ、</span><br />描くことに集中する。</h1>
         <p>お題と時間を決めたら、静かな作業時間のはじまりです。</p>
       </section>
 
@@ -107,26 +139,43 @@ export function startView(
           </div>
         </fieldset>
 
+        <section class="quick-start-panel" aria-labelledby="quick-start-title">
+          <div class="quick-start-heading">
+            <div>
+              <h2 id="quick-start-title">クイック開始</h2>
+              <p>以前の配分や短い反復を、開始前に呼び出せます。</p>
+            </div>
+            <button
+              class="secondary-button compact-button"
+              id="restore-last-setup"
+              type="button"
+              ${options.hasLastSetup ? '' : 'disabled'}
+            >前回設定</button>
+          </div>
+          <details class="repeat-presets">
+            <summary id="repeat-presets-label">短時間反復</summary>
+            <div class="repeat-preset-actions" role="group" aria-labelledby="repeat-presets-label">
+              <button type="button" data-repeat-minutes="5" data-repeat-count="3">5分 × 3回</button>
+              <button type="button" data-repeat-minutes="10" data-repeat-count="3">10分 × 3回</button>
+              <button type="button" data-repeat-minutes="15" data-repeat-count="2">15分 × 2回</button>
+            </div>
+          </details>
+        </section>
+
         <div id="simple-timer-settings" ${phased ? 'hidden' : ''}>
           <fieldset class="field time-field">
             <legend>集中する時間</legend>
-            <div class="presets">
-              ${[30, 60, 90]
-                .map(
-                  (minutes) => `
-                    <button
-                      class="preset-button"
-                      type="button"
-                      data-duration="${minutes}"
-                      aria-pressed="${selectedDuration === minutes}"
-                    >
-                      <span class="preset-label">
-                        <strong>${minutes}</strong><span class="preset-unit">分</span>
-                      </span>
-                    </button>
-                  `,
-                )
-                .join('')}
+            <div class="duration-group">
+              <p class="duration-group-label" id="short-duration-label">短時間</p>
+              <div class="presets" role="group" aria-labelledby="short-duration-label">
+                ${durationPresetButtons([5, 10, 15], selectedDuration)}
+              </div>
+            </div>
+            <div class="duration-group">
+              <p class="duration-group-label" id="regular-duration-label">いつもの時間</p>
+              <div class="presets" role="group" aria-labelledby="regular-duration-label">
+                ${durationPresetButtons([30, 60, 90], selectedDuration)}
+              </div>
             </div>
             <div class="custom-time">
               <label for="custom-duration">好きな時間を指定</label>
@@ -156,7 +205,7 @@ export function startView(
           ${phased ? '' : 'hidden'}
         >
           <div class="field">
-            <h2 id="phase-settings-title">時間配分の例</h2>
+            <h2 id="phase-settings-title" tabindex="-1">時間配分の例</h2>
             <div class="phase-presets">
               <button type="button" class="phase-preset" data-phase-preset="30">
                 <strong>30分</strong><span>さっと描く</span>
@@ -167,6 +216,24 @@ export function startView(
               <button type="button" class="phase-preset" data-phase-preset="90">
                 <strong>90分</strong><span>じっくり</span>
               </button>
+            </div>
+          </div>
+          <div class="phase-favorites">
+            <div>
+              <label for="phase-favorite-select">お気に入り工程</label>
+              <p>現在の工程配分を最大5件まで保存できます。</p>
+            </div>
+            <div class="phase-favorite-controls" role="group" aria-label="お気に入り工程の操作">
+              <select
+                id="phase-favorite-select"
+                aria-label="お気に入り工程"
+                ${options.favoritePhaseCount > 0 ? '' : 'disabled'}
+              >
+                <option value="">保存した工程を選ぶ</option>
+              </select>
+              <button class="secondary-button compact-button" id="load-phase-favorite" type="button" disabled>呼び出す</button>
+              <button class="secondary-button compact-button" id="save-phase-favorite" type="button">現在を保存</button>
+              <button class="text-button phase-favorite-delete" id="delete-phase-favorite" type="button" disabled>削除</button>
             </div>
           </div>
           <div class="phase-editor-heading">
@@ -205,6 +272,7 @@ export function focusView(
   phaseSoundEnabled: boolean,
   ambientEnabled: boolean,
   ambientVolume: number,
+  lowPressureEnabled = false,
 ): string {
   const now = Date.now();
   const remaining = getRemainingMs(session, now);
@@ -219,6 +287,12 @@ export function focusView(
   const isFinalPhase =
     session.currentPhaseIndex === null ||
     session.currentPhaseIndex >= session.phases.length - 1;
+  const displayedRemaining = lowPressureEnabled
+    ? formatCalmRemainingTime(remaining)
+    : formatRemainingTime(remaining);
+  const displayedPhaseRemaining = lowPressureEnabled
+    ? formatCalmRemainingTime(phaseRemaining)
+    : formatRemainingTime(phaseRemaining);
 
   return `
     <div class="focus-glow" aria-hidden="true"></div>
@@ -236,7 +310,14 @@ export function focusView(
       </div>
     </header>
 
-    <main class="focus-layout ${phased ? 'phased-focus-layout' : ''}" id="main-content">
+    <div
+      class="visual-notification"
+      id="visual-notification"
+      aria-hidden="true"
+      hidden
+    ></div>
+
+    <main class="focus-layout ${phased ? 'phased-focus-layout' : ''} ${lowPressureEnabled ? 'low-pressure-focus' : ''}" id="main-content">
       <div class="focus-topic-block">
         <p class="eyebrow">Now drawing</p>
         <h1 id="focus-topic"></h1>
@@ -244,18 +325,22 @@ export function focusView(
 
       <section class="timer-stage" aria-label="${phased ? '全体タイマー' : '集中タイマー'}">
         ${phased ? '<p class="overall-label">全体</p>' : ''}
-        <p class="timer" id="timer-display" aria-live="off">${formatRemainingTime(remaining)}</p>
-        <div
-          class="progress"
-          id="timer-progress"
-          role="progressbar"
-          aria-label="${phased ? '全体の進捗' : '集中時間の進捗'}"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow="${Math.round(progress)}"
-        >
-          <span style="width: ${progress}%"></span>
-        </div>
+        <p class="timer ${lowPressureEnabled ? 'calm-timer' : ''}" id="timer-display" aria-live="off">${displayedRemaining}</p>
+        ${
+          lowPressureEnabled
+            ? ''
+            : `<div
+                class="progress"
+                id="timer-progress"
+                role="progressbar"
+                aria-label="${phased ? '全体の進捗' : '集中時間の進捗'}"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="${Math.round(progress)}"
+              >
+                <span style="width: ${progress}%"></span>
+              </div>`
+        }
         <p class="end-at" id="end-at">${isPaused ? '一時停止中' : formatEndTime(session.targetEndAt)}</p>
       </section>
 
@@ -265,21 +350,29 @@ export function focusView(
             <section class="phase-focus-card" aria-labelledby="current-phase-name">
               <div class="phase-focus-meta">
                 <span>現在の工程</span>
-                <span id="phase-position">${(session.currentPhaseIndex ?? 0) + 1} / ${session.phases.length}工程</span>
+                ${
+                  lowPressureEnabled
+                    ? ''
+                    : `<span id="phase-position">${(session.currentPhaseIndex ?? 0) + 1} / ${session.phases.length}工程</span>`
+                }
               </div>
               <h2 id="current-phase-name"></h2>
-              <p class="phase-time" id="phase-timer-display" aria-live="off">${formatRemainingTime(phaseRemaining)}</p>
-              <div
-                class="progress phase-progress"
-                id="phase-progress"
-                role="progressbar"
-                aria-label="現在工程の進捗"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="${Math.round(phaseProgress)}"
-              >
-                <span style="width: ${phaseProgress}%"></span>
-              </div>
+              <p class="phase-time ${lowPressureEnabled ? 'calm-phase-time' : ''}" id="phase-timer-display" aria-live="off">${displayedPhaseRemaining}</p>
+              ${
+                lowPressureEnabled
+                  ? ''
+                  : `<div
+                      class="progress phase-progress"
+                      id="phase-progress"
+                      role="progressbar"
+                      aria-label="現在工程の進捗"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow="${Math.round(phaseProgress)}"
+                    >
+                      <span style="width: ${phaseProgress}%"></span>
+                    </div>`
+              }
               <p class="sr-only" id="phase-announcer" aria-live="polite"></p>
             </section>
           `
@@ -357,6 +450,7 @@ export function focusView(
 export function historyView(
   historyCount: number,
   selectedTab: 'history' | 'calendar',
+  lowPressureEnabled = false,
 ): string {
   const historySelected = selectedTab === 'history';
   return `
@@ -390,7 +484,7 @@ export function historyView(
       <div class="stats-summary" aria-label="結果の集計">
         <span id="stats-completed">完成 0件</span>
         <span id="stats-partial">途中 0件</span>
-        <span id="stats-rate">完成率 —</span>
+        ${lowPressureEnabled ? '' : '<span id="stats-rate">完成率 —</span>'}
       </div>
 
       <div class="record-tabs" role="tablist" aria-label="記録の表示">
@@ -502,6 +596,44 @@ export function settingsView(
         </div>
 
         <fieldset class="settings-group">
+          <legend>表示の負担</legend>
+
+          <div class="setting-row">
+            <div>
+              <label for="high-visibility-enabled">高視認性</label>
+              <p id="high-visibility-description">文字を大きくし、境界線とフォーカス表示のコントラストを強めます。</p>
+            </div>
+            <label class="switch">
+              <input
+                id="high-visibility-enabled"
+                type="checkbox"
+                aria-describedby="high-visibility-description"
+                ${settings.highVisibilityEnabled ? 'checked' : ''}
+              />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">高視認性を有効にする</span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="low-pressure-enabled">プレッシャー軽減</label>
+              <p id="low-pressure-description">秒単位の表示、進捗表示、履歴の完成率を隠します。記録データは変わりません。</p>
+            </div>
+            <label class="switch">
+              <input
+                id="low-pressure-enabled"
+                type="checkbox"
+                aria-describedby="low-pressure-description"
+                ${settings.lowPressureEnabled ? 'checked' : ''}
+              />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">プレッシャー軽減を有効にする</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-group">
           <legend>効果音</legend>
 
           <div class="setting-row">
@@ -562,6 +694,61 @@ export function settingsView(
               />
               <output id="volume-output" for="sound-volume">${Math.round(settings.soundVolume * 100)}%</output>
             </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="settings-group">
+          <legend>通知</legend>
+
+          <div class="setting-row">
+            <div>
+              <label for="vibration-enabled">振動</label>
+              <p id="vibration-description">対応端末で、工程切替と終了を短い振動で知らせます。</p>
+            </div>
+            <label class="switch">
+              <input
+                id="vibration-enabled"
+                type="checkbox"
+                aria-describedby="vibration-description"
+                ${settings.vibrationEnabled ? 'checked' : ''}
+              />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">振動通知を有効にする</span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="tab-timer-enabled">タブタイトル</label>
+              <p id="tab-timer-description">作画アプリへ切り替えている間も、タブ名に残り時間や終了を表示します。</p>
+            </div>
+            <label class="switch">
+              <input
+                id="tab-timer-enabled"
+                type="checkbox"
+                aria-describedby="tab-timer-description"
+                ${settings.tabTimerEnabled ? 'checked' : ''}
+              />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">タブタイトル通知を有効にする</span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label for="visual-notification-enabled">画面上の通知</label>
+              <p id="visual-notification-description">点滅を使わず、工程切替と終了を大きな文字で表示します。</p>
+            </div>
+            <label class="switch">
+              <input
+                id="visual-notification-enabled"
+                type="checkbox"
+                aria-describedby="visual-notification-description"
+                ${settings.visualNotificationEnabled ? 'checked' : ''}
+              />
+              <span aria-hidden="true"></span>
+              <span class="sr-only">画面上の通知を有効にする</span>
+            </label>
           </div>
         </fieldset>
 

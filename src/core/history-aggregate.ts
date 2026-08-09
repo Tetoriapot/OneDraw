@@ -230,6 +230,12 @@ export function formatFocusedDuration(milliseconds: number): string {
   return minutes === 0 ? `${hours}時間` : `${hours}時間${minutes}分`;
 }
 
+export function formatCalmFocusedDuration(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '0分';
+  if (milliseconds < MINUTE_MS) return '1分未満';
+  return formatFocusedDuration(milliseconds);
+}
+
 /**
  * Builds a fixed six-week calendar. `month` is one-based (1 = January).
  */

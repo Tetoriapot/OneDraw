@@ -40,6 +40,12 @@ export function formatRemainingTime(milliseconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+export function formatCalmRemainingTime(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '終了';
+  if (milliseconds < MINUTE_MS) return '残り1分未満';
+  return `残り約${Math.ceil(milliseconds / MINUTE_MS)}分`;
+}
+
 export function formatEndTime(timestamp: number | null): string {
   if (timestamp === null || !Number.isFinite(timestamp)) return '一時停止中';
 
