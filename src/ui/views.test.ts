@@ -144,3 +144,30 @@ describe('通知と表示負荷の設定', () => {
     expect(historyHtml).not.toContain('id="stats-rate"');
   });
 });
+
+describe('公開情報とデータ説明', () => {
+  it('開始画面から公開情報と問い合わせへ移動できる', () => {
+    const html = startView(60, 0, 'simple');
+
+    expect(html).toContain('href="./about.html"');
+    expect(html).toContain(
+      'href="https://tetoriapot.sakura.ne.jp/index.html"',
+    );
+    expect(html).toContain('問い合わせ');
+  });
+
+  it('設定画面に平文バックアップ、削除範囲、公開情報を明記する', () => {
+    const html = settingsView(DEFAULT_SETTINGS, {
+      canInstall: false,
+      updateAvailable: false,
+    });
+
+    expect(html).toContain('暗号化されないJSONファイル');
+    expect(html).toContain('進行中セッションは含みません');
+    expect(html).toContain('PWA本体のキャッシュ');
+    expect(html).toContain('保存済みのバックアップファイル');
+    expect(html).toContain('OneDrawのブラウザ保存データを削除');
+    expect(html).toContain('href="./about.html#privacy"');
+    expect(html).toContain('TeToriapotへ問い合わせ');
+  });
+});

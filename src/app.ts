@@ -2424,8 +2424,8 @@ export class OneDrawApp {
         return;
       }
       this.dialog.open({
-        title: '端末内のデータを削除しますか？',
-        body: `${this.history.length}件の履歴、設定、お題メーカー設定を削除します。この操作は元に戻せません。`,
+        title: 'OneDrawのブラウザ保存データを削除しますか？',
+        body: `${this.history.length}件の履歴、設定、お題メーカー設定をLocalStorageから削除します。この操作は元に戻せません。PWA本体のキャッシュと、ダウンロード済みのバックアップファイルは削除されません。`,
         allowEscape: true,
         actions: [
           {
@@ -2463,7 +2463,7 @@ export class OneDrawApp {
               this.applyTheme();
               this.dialog.close();
               this.renderStart();
-              this.showToast('端末内のデータを削除しました。');
+              this.showToast('OneDrawのブラウザ保存データを削除しました。');
             },
           },
         ],

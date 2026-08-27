@@ -673,6 +673,27 @@ input[aria-invalid='true'] {
   font-size: 0.78rem;
 }
 
+.public-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 18px;
+  font-size: 0.78rem;
+}
+
+.public-links a,
+.public-link-list a {
+  color: var(--muted-strong);
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 4px;
+}
+
+.public-links a:hover,
+.public-link-list a:hover {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+}
+
 .focus-header {
   padding-bottom: 10px;
 }
@@ -2301,6 +2322,36 @@ kbd {
 
 .data-management .panel-heading {
   margin-bottom: 4px;
+}
+
+.public-information {
+  margin-top: 34px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.public-information .panel-heading {
+  margin-bottom: 18px;
+}
+
+.public-information h2 {
+  margin: 0;
+}
+
+.public-information p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.public-link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  font-size: 0.88rem;
 }
 
 .data-management h2,

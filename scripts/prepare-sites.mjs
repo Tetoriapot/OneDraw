@@ -95,15 +95,31 @@ function cacheControl(pathname) {
     : 'no-cache';
 }
 
+function removeTagContaining(html, marker) {
+  const markerIndex = html.indexOf(marker);
+  if (markerIndex < 0) return html;
+  const startIndex = html.lastIndexOf('<', markerIndex);
+  const endIndex = html.indexOf('>', markerIndex);
+  if (startIndex < 0 || endIndex < 0) return html;
+  return html.slice(0, startIndex) + html.slice(endIndex + 1);
+}
+
 function responseBody(asset, pathname, requestUrl) {
   if (asset.encoding === 'base64') return decodeBase64(asset.body);
   if (pathname !== '/index.html') return asset.body;
 
   const absoluteOgUrl = new URL('/og.png', requestUrl).href;
-  return asset.body.replaceAll(
-    'content="./og.png"',
-    'content="' + absoluteOgUrl + '"',
-  );
+  const absoluteRootUrl = new URL('/', requestUrl).href;
+  const metadata =
+    '    <link rel="canonical" href="' + absoluteRootUrl + '" />\\n' +
+    '    <meta property="og:url" content="' + absoluteRootUrl + '" />\\n' +
+    '    <meta property="og:image" content="' + absoluteOgUrl + '" />\\n' +
+    '    <meta name="twitter:image" content="' + absoluteOgUrl + '" />';
+  let body = removeTagContaining(asset.body, 'rel="canonical"');
+  body = removeTagContaining(body, 'property="og:url"');
+  body = removeTagContaining(body, 'property="og:image"');
+  body = removeTagContaining(body, 'name="twitter:image"');
+  return body.replace('</head>', metadata + '\\n  </head>');
 }
 
 export default {
@@ -128,8 +144,14 @@ export default {
 
     const headers = new Headers({
       'Cache-Control': cacheControl(pathname),
+      'Content-Security-Policy': "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; manifest-src 'self'; media-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; style-src-elem 'self'; worker-src 'self'",
       'Content-Type': asset.type,
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Permissions-Policy': 'camera=(), geolocation=(), microphone=(), payment=(), usb=(), fullscreen=(self), screen-wake-lock=(self)',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Strict-Transport-Security': 'max-age=31536000',
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
     });
     const body =
       request.method === 'HEAD'

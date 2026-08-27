@@ -1,0 +1,46 @@
+name: 不具合報告
+description: 再現できる不具合を報告します
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: 個人情報、バックアップ内容、認証情報、未公開の脆弱性は記載しないでください。脆弱性はSECURITY.mdの窓口へ連絡してください。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 概要
+      description: 何が起きたかを簡潔に記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      placeholder: |
+        1. …を開く
+        2. …を選ぶ
+        3. …が表示される
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した結果
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 利用環境
+      description: OS、ブラウザとバージョン、PWAとしてインストール済みかを記載してください。
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 公開情報の確認
+      options:
+        - label: 個人情報、実際のバックアップ、認証情報を含めていません
+          required: true

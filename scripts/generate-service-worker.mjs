@@ -10,6 +10,8 @@ const outputPath = resolve(distDirectory, 'sw.js');
 
 const requiredPaths = [
   'index.html',
+  'about.html',
+  'legal.css',
   'manifest.webmanifest',
   'favicon.png',
   'icons/icon-192.png',
@@ -112,6 +114,7 @@ const EXPECTED_CONTENT_TYPES = new Map(${JSON.stringify(contentTypeEntries)});
 const SCOPE_URL = new URL(self.registration.scope);
 const ROOT_URL = new URL('./', SCOPE_URL);
 const OFFLINE_DOCUMENT_URL = new URL('./index.html', SCOPE_URL);
+const ABOUT_DOCUMENT_URL = new URL('./about.html', SCOPE_URL);
 const PRECACHE_URLS = new Map(
   PRECACHE_PATHS.map((path) => [new URL(path, SCOPE_URL).href, path]),
 );
@@ -126,8 +129,15 @@ function isWithinScope(url) {
 function isAppNavigation(url) {
   return (
     url.pathname === ROOT_URL.pathname ||
-    url.pathname === OFFLINE_DOCUMENT_URL.pathname
+    url.pathname === OFFLINE_DOCUMENT_URL.pathname ||
+    url.pathname === ABOUT_DOCUMENT_URL.pathname
   );
+}
+
+function offlineDocumentFor(url) {
+  return url.pathname === ABOUT_DOCUMENT_URL.pathname
+    ? ABOUT_DOCUMENT_URL
+    : OFFLINE_DOCUMENT_URL;
 }
 
 function hasExpectedContentType(response, relativePath) {
@@ -189,12 +199,12 @@ async function cacheFirst(request, cacheUrl) {
   return cached ?? fetch(request);
 }
 
-async function networkFirstNavigation(request) {
+async function networkFirstNavigation(request, offlineDocumentUrl) {
   try {
     return await fetch(request);
   } catch {
     const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(OFFLINE_DOCUMENT_URL.href);
+    const cached = await cache.match(offlineDocumentUrl.href);
     return cached ?? Response.error();
   }
 }
@@ -221,7 +231,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     if (!isAppNavigation(url)) return;
-    event.respondWith(networkFirstNavigation(request));
+    event.respondWith(networkFirstNavigation(request, offlineDocumentFor(url)));
     return;
   }
 

@@ -261,6 +261,10 @@ export function startView(
           記録を見る${historyCount > 0 ? ` <span>${historyCount}件</span>` : ''}
         </button>
         <p><span aria-hidden="true">⌁</span> 記録はこの端末の中だけに保存されます</p>
+        <nav class="public-links" aria-label="OneDrawの公開情報">
+          <a href="./about.html">このアプリについて</a>
+          <a href="https://tetoriapot.sakura.ne.jp/index.html" rel="external">問い合わせ</a>
+        </nav>
       </div>
     </main>
   `;
@@ -860,7 +864,7 @@ export function settingsView(
         <div class="data-action-row">
           <div>
             <h3>バックアップ</h3>
-            <p>履歴や設定をOneDraw専用のJSONファイルへ保存できます。</p>
+            <p>保存済み履歴のお題・メモ、設定、お題メーカー状態を、暗号化されないJSONファイルへ保存します。進行中セッションは含みません。保存先や共有先に注意してください。</p>
           </div>
           <button class="secondary-button" id="export-data" type="button">バックアップを保存</button>
         </div>
@@ -900,13 +904,28 @@ export function settingsView(
         }
       </section>
 
+      <section class="public-information" aria-labelledby="public-information-title">
+        <div class="panel-heading compact">
+          <div>
+            <h2 id="public-information-title">このアプリについて</h2>
+            <p>保存方法、利用条件、アクセシビリティと問い合わせ先を確認できます。</p>
+          </div>
+        </div>
+        <nav class="public-link-list" aria-label="OneDrawの公開情報">
+          <a href="./about.html#privacy">プライバシー</a>
+          <a href="./about.html#terms">利用条件</a>
+          <a href="./about.html#accessibility">アクセシビリティ</a>
+          <a href="https://tetoriapot.sakura.ne.jp/index.html" rel="external">TeToriapotへ問い合わせ</a>
+        </nav>
+      </section>
+
       <section class="danger-zone" aria-labelledby="danger-title">
         <div>
           <h2 id="danger-title">危険な操作</h2>
-          <p>履歴、設定、お題メーカー設定をこの端末から削除します。</p>
+          <p>OneDrawのLocalStorageだけを削除します。PWA本体のキャッシュと、保存済みのバックアップファイルは残ります。</p>
         </div>
         <button class="danger-button" id="delete-all-data" type="button">
-          端末内のデータをすべて削除
+          OneDrawのブラウザ保存データを削除
         </button>
       </section>
     </main>

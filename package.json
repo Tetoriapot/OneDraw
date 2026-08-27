@@ -1,11 +1,21 @@
 {
   "name": "onedraw",
   "version": "1.1.0",
+  "description": "ローカル完結型のワンドロ集中タイマー",
+  "author": {
+    "name": "TeToriapot",
+    "url": "https://tetoriapot.sakura.ne.jp/index.html"
+  },
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
+  "engines": {
+    "node": ">=20.19 <21 || >=22.12"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && node scripts/create-favicon.mjs && vite build && node scripts/generate-service-worker.mjs && node scripts/prepare-sites.mjs && node scripts/validate-sites.mjs",
+    "build:static": "tsc --noEmit && node scripts/create-favicon.mjs && vite build && node scripts/prepare-public-metadata.mjs && node scripts/generate-service-worker.mjs",
+    "build": "npm run build:static && node scripts/prepare-sites.mjs && node scripts/validate-sites.mjs",
     "favicon": "node scripts/create-favicon.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -1,6 +1,7 @@
 {
   "name": "OneDraw",
   "short_name": "OneDraw",
+  "id": "./",
   "description": "描くことに集中するための、ローカル完結型ワンドロタイマー。",
   "lang": "ja",
   "start_url": "./",

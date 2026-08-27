@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; img-src 'self' data:; object-src 'none'; script-src 'none'; style-src 'self'"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="robots" content="index, follow" />
+    <link rel="stylesheet" href="./legal.css" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <title>OneDrawについて</title>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">OneDraw</a>
+      <a href="https://tetoriapot.sakura.ne.jp/index.html" rel="external">問い合わせ</a>
+    </header>
+    <main>
+      <p class="eyebrow">PUBLIC INFORMATION</p>
+      <h1>OneDrawについて</h1>
+      <p class="lead">保存方法、利用条件、アクセシビリティと問い合わせ先をまとめています。</p>
+      <p class="updated">発効日・最終更新日: 2026年8月27日</p>
+
+      <nav class="section-nav" aria-label="ページ内目次">
+        <a href="#privacy">プライバシー</a>
+        <a href="#terms">利用条件</a>
+        <a href="#accessibility">アクセシビリティ</a>
+        <a href="#contact">問い合わせ</a>
+      </nav>
+
+      <section id="privacy">
+        <h2>プライバシー</h2>
+        <p>OneDrawは、お題、メモ、タイマー履歴、設定、進行中セッション、お題メーカーの状態を、利用中のブラウザのLocalStorageへ保存します。これらを解析、広告、アカウント同期のためにOneDrawのアプリコードが外部へ送信する機能はありません。</p>
+        <p>サイトの表示には通信が必要です。IPアドレス、ブラウザ情報、アクセス日時などがホスティング事業者や通信事業者により処理される場合があります。アクセス制限を利用する期間は、認証基盤がCookieなどを扱う場合があります。</p>
+        <h3>削除とバックアップ</h3>
+        <p>設定画面の削除機能は、OneDrawが管理するLocalStorageを削除します。PWA本体のService WorkerとCache Storage、ブラウザ外へ保存したバックアップファイルは削除しません。この端末・ブラウザ上のOneDrawデータを消去する場合は、ブラウザのサイトデータと保存済みファイルも削除してください。共有・同期したコピー、端末やOSのバックアップ、配信基盤のログは別に管理されます。</p>
+        <p>バックアップは、お題、メモ、履歴、設定を含む暗号化されないJSONファイルです。共有端末では、同じブラウザプロファイルを利用する人が保存内容を閲覧できる場合があります。</p>
+      </section>
+
+      <section id="terms">
+        <h2>利用条件</h2>
+        <p>OneDrawは、イラスト制作の時間管理を補助する目的で現状のまま提供されます。タイマー、通知、保存、オフライン利用が常に正確または中断なしで動作することを保証するものではありません。重要な締切や安全に関わる用途では、別の確認手段を併用してください。</p>
+        <p>端末、ブラウザ、サイトデータの削除、仕様変更などによりローカルデータが失われる場合があります。必要な記録は定期的にバックアップしてください。機能、公開範囲、提供方法、利用条件は必要に応じて変更または終了する場合があります。</p>
+        <p>法令違反、第三者の権利侵害、配信基盤や他の利用者へ不当に負荷または損害を与える利用は禁止します。公開リポジトリのコードと素材の条件は、リポジトリ内のLICENSEとNOTICEを確認してください。</p>
+      </section>
+
+      <section id="accessibility">
+        <h2>アクセシビリティ</h2>
+        <p>OneDrawはキーボード操作、明確なフォーカス表示、点滅しない視覚通知、高視認性モード、プレッシャー軽減モード、OSのモーション軽減・強制カラーモードへの配慮を行っています。</p>
+        <p>ブラウザや支援技術によって利用感が異なる場合があります。利用できない操作、読みづらい表示、改善提案があれば、端末・ブラウザ・支援技術と再現手順を添えてお知らせください。個人情報やバックアップの内容は送らないでください。</p>
+      </section>
+
+      <section id="contact">
+        <h2>問い合わせ</h2>
+        <p>不具合、利用方法、アクセシビリティ、プライバシー、権利関係の問い合わせは、<a href="https://tetoriapot.sakura.ne.jp/index.html" rel="external">TeToriapot</a>へお願いします。</p>
+        <p>未公開の脆弱性や個人情報はGitHubの公開Issueへ投稿しないでください。</p>
+      </section>
+
+      <p class="back"><a href="./">OneDrawへ戻る</a></p>
+    </main>
+  </body>
+</html>

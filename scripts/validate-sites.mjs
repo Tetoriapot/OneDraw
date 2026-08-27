@@ -19,6 +19,12 @@ const ogImage = html.match(
 const twitterImage = html.match(
   /<meta name="twitter:image" content="([^"]+)"/,
 )?.[1];
+const canonicalUrl = html.match(
+  /<link rel="canonical" href="([^"]+)"/,
+)?.[1];
+const ogUrl = html.match(
+  /<meta property="og:url" content="([^"]+)"/,
+)?.[1];
 const faviconHref = html.match(
   /<link rel="icon"[^>]*href="([^"]+)"/,
 )?.[1];
@@ -34,11 +40,38 @@ if (
   !html.includes('OneDraw') ||
   ogImage !== `${origin}/og.png` ||
   twitterImage !== `${origin}/og.png` ||
+  canonicalUrl !== `${origin}/` ||
+  ogUrl !== `${origin}/` ||
   faviconHref !== './favicon.png' ||
   !manifestLinkIsPrivateCompatible
 ) {
   throw new Error('The generated Worker did not serve the OneDraw home page.');
 }
+
+const requiredSecurityHeaders = {
+  'content-security-policy': ["default-src 'self'", "frame-ancestors 'none'"],
+  'cross-origin-opener-policy': ['same-origin'],
+  'permissions-policy': ['camera=()', 'microphone=()'],
+  'referrer-policy': ['strict-origin-when-cross-origin'],
+  'strict-transport-security': ['max-age=31536000'],
+  'x-content-type-options': ['nosniff'],
+  'x-frame-options': ['DENY'],
+};
+
+function assertSecurityHeaders(response, label) {
+  for (const [headerName, expectedParts] of Object.entries(
+    requiredSecurityHeaders,
+  )) {
+    const actual = response.headers.get(headerName) ?? '';
+    if (!expectedParts.every((part) => actual.includes(part))) {
+      throw new Error(
+        `The generated Worker omitted ${headerName} for ${label}.`,
+      );
+    }
+  }
+}
+
+assertSecurityHeaders(rootResponse, 'home');
 
 const assetPaths = [
   ...new Set(
@@ -128,6 +161,7 @@ const manifest = await manifestResponse.json();
 if (
   manifest.name !== 'OneDraw' ||
   manifest.short_name !== 'OneDraw' ||
+  manifest.id !== './' ||
   manifest.start_url !== './' ||
   manifest.scope !== './' ||
   manifest.display !== 'standalone' ||
@@ -136,6 +170,44 @@ if (
   !manifest.icons.some((icon) => icon.sizes === '512x512')
 ) {
   throw new Error('The generated PWA manifest is incomplete.');
+}
+
+const aboutResponse = await worker.fetch(
+  new Request(`${origin}/about.html`, {
+    headers: { Accept: 'text/html' },
+  }),
+);
+const aboutHtml = await aboutResponse.text();
+if (
+  aboutResponse.status !== 200 ||
+  !aboutResponse.headers.get('content-type')?.startsWith('text/html') ||
+  !aboutHtml.includes('id="privacy"') ||
+  !aboutHtml.includes('id="terms"') ||
+  !aboutHtml.includes('id="accessibility"') ||
+  !aboutHtml.includes('https://tetoriapot.sakura.ne.jp/index.html')
+) {
+  throw new Error('The generated Worker did not serve the public information page.');
+}
+assertSecurityHeaders(aboutResponse, 'public information');
+
+const legalStyleResponse = await worker.fetch(
+  new Request(`${origin}/legal.css`),
+);
+if (
+  legalStyleResponse.status !== 200 ||
+  !legalStyleResponse.headers.get('content-type')?.startsWith('text/css')
+) {
+  throw new Error('The generated Worker did not serve the public information styles.');
+}
+
+const robotsResponse = await worker.fetch(new Request(`${origin}/robots.txt`));
+const robotsText = await robotsResponse.text();
+if (
+  robotsResponse.status !== 200 ||
+  !robotsResponse.headers.get('content-type')?.startsWith('text/plain') ||
+  !robotsText.includes('Allow: /')
+) {
+  throw new Error('The generated Worker did not serve robots.txt.');
 }
 
 function readPngSize(bytes) {
@@ -193,11 +265,14 @@ if (
     'text/javascript; charset=utf-8' ||
   serviceWorkerResponse.headers.get('cache-control') !== 'no-cache' ||
   !serviceWorkerSource.includes("const CACHE_PREFIX = 'onedraw-shell-'") ||
+  !serviceWorkerSource.includes('./about.html') ||
+  !serviceWorkerSource.includes('./legal.css') ||
   !serviceWorkerSource.includes('./data/topics.ja.json') ||
   serviceWorkerSource.includes('./og.png')
 ) {
   throw new Error('The generated Service Worker is incomplete or unsafe.');
 }
+assertSecurityHeaders(serviceWorkerResponse, 'service worker');
 
 const skipWaitingOccurrences = serviceWorkerSource.match(
   /self\.skipWaiting\(\)/g,
@@ -207,5 +282,5 @@ if (skipWaitingOccurrences !== 1) {
 }
 
 console.log(
-  `Validated Sites Worker: home, PWA shell, topic data, social image, favicon, 404 handling, and ${assetPaths.length} linked assets.`,
+  `Validated Sites Worker: home, public information, security headers, PWA shell, topic data, social image, favicon, robots, 404 handling, and ${assetPaths.length} linked assets.`,
 );

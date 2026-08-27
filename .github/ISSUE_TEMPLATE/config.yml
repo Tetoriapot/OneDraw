@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: TeToriapotへの問い合わせ
+    url: https://tetoriapot.sakura.ne.jp/index.html
+    about: プライバシー、権利関係、公開Issueに書けない内容はこちらへ連絡してください。
+  - name: セキュリティ上の問題
+    url: https://tetoriapot.sakura.ne.jp/index.html
+    about: 未公開の脆弱性は公開Issueを使わず、OneDraw securityと明記して連絡してください。
